@@ -96,10 +96,64 @@ public class PurchaseOrders extends AuditEntity {
     private String title;
 
     /**
+     * 关联采购计划ID
+     */
+    @TableField(value = "plan_id")
+    private Long planId;
+
+    /**
+     * 采购计划编号
+     */
+    @TableField(value = "plan_code")
+    private String planCode;
+
+    /**
+     * 关联生产任务ID
+     */
+    @TableField(value = "work_order_id")
+    private Long workOrderId;
+
+    /**
+     * 生产任务编号
+     */
+    @TableField(value = "work_order_code")
+    private String workOrderCode;
+
+    /**
+     * 制剂编码
+     */
+    @TableField(value = "preparation_code")
+    private String preparationCode;
+
+    /**
+     * 制剂名称
+     */
+    @TableField(value = "preparation_name")
+    private String preparationName;
+
+    /**
+     * 规格
+     */
+    @TableField(value = "spec")
+    private String spec;
+
+    /**
+     * 批量
+     */
+    @TableField(value = "batch_qty")
+    private BigDecimal batchQty;
+
+    /**
      * 处方倍数
      */
     @TableField(value = "prescription_multiple")
     private BigDecimal prescriptionMultiple;
+
+    /**
+     * 物料类型（原料/辅料/包材）
+     */
+    @TableField(value = "material_type")
+    private String materialType;
 
     /**
      * 备注
@@ -131,6 +185,12 @@ public class PurchaseOrders extends AuditEntity {
      */
     @TableField(value = "status")
     private Object status;
+
+    /**
+     * 审批意见
+     */
+    @TableField(value = "approval_opinion")
+    private String approvalOpinion;
 
     /**
      * 是否已删除
