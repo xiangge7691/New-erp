@@ -133,18 +133,27 @@ public class DocTemplateController extends BaseController {
      * @return 解析结果，fileId 原样返回
      */
     @PostMapping("/parse-file")
-    public ApiResponse<DocDtos.ParseResult> parseFile(@RequestParam("fileId") Long fileId) {
+    public ApiResponse<DocDtos.ParseResult> parseFile(
+            @RequestParam(value = "fileId", required = false) Long fileId,
+            @RequestBody(required = false) java.util.Map<String, Object> body) {
         try {
-            FileInfo info = fileInfoService.getById(fileId);
+            Long id = fileId;
+            if (id == null && body != null && body.get("fileId") != null) {
+                id = Long.valueOf(String.valueOf(body.get("fileId")));
+            }
+            if (id == null) {
+                return ApiResponse.badRequest("fileId 不能为空");
+            }
+            FileInfo info = fileInfoService.getById(id);
             if (info == null) {
-                return ApiResponse.badRequest("文件不存在：" + fileId);
+                return ApiResponse.badRequest("文件不存在：" + id);
             }
             DocxParserService.ParseResult parsed;
-            try (InputStream in = fileInfoService.getFileInputStream(fileId)) {
+            try (InputStream in = fileInfoService.getFileInputStream(id)) {
                 parsed = docxParserService.parse(in);
             }
             DocDtos.ParseResult result = new DocDtos.ParseResult();
-            result.setFileId(fileId);
+            result.setFileId(id);
             result.setHtml(parsed.html);
             result.setPage(parsed.page);
             result.setElementCount(parsed.elementCount);
