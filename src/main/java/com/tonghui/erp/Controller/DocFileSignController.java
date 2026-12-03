@@ -1,15 +1,21 @@
 package com.tonghui.erp.Controller;
 
 import com.tonghui.erp.Common.Dto.ApiResponse;
+import com.tonghui.erp.Data.Entity.EsignRecord;
+import com.tonghui.erp.Data.mapper.EsignRecordMapper;
 import com.tonghui.erp.Service.DocxSignService;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -27,6 +33,44 @@ public class DocFileSignController extends BaseController {
      */
     @Autowired
     private DocxSignService docxSignService;
+
+    /**
+     * 签名记录 Mapper
+     */
+    @Autowired
+    private EsignRecordMapper esignRecordMapper;
+
+    /**
+     * 查询 docx 已签署记录
+     *
+     * 示例请求：
+     * GET /api/doc/files/883/signatures
+     *
+     * @param fileId docx 文件ID
+     * @return 已签署的签名位列表
+     */
+    @GetMapping("/{fileId}/signatures")
+    public ApiResponse<List<Map<String, Object>>> signatures(@PathVariable Long fileId) {
+        try {
+            List<EsignRecord> records = esignRecordMapper.selectList(
+                    new LambdaQueryWrapper<EsignRecord>()
+                            .eq(EsignRecord::getBizType, "DOC_FILE")
+                            .eq(EsignRecord::getBizId, fileId)
+                            .orderByAsc(EsignRecord::getSignedTime));
+            List<Map<String, Object>> data = new ArrayList<>();
+            for (EsignRecord r : records) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("signNo", r.getSignNo());
+                item.put("slot", r.getSlotId());
+                item.put("signerName", r.getSignerName());
+                item.put("signedTime", r.getSignedTime());
+                data.add(item);
+            }
+            return success(data, "查询成功");
+        } catch (Exception ex) {
+            return exception(ex, "查询 docx 签署记录");
+        }
+    }
 
     /**
      * 在 docx 指定签名位插入签名图片
