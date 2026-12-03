@@ -123,6 +123,37 @@ public class DocTemplateController extends BaseController {
             return exception(ex, "解析 Word 模板");
         }
     }
+    /**
+     * 按已有文件ID解析 docx（不重复存储文件）
+     *
+     * 示例请求：
+     * POST /api/doc/templates/parse-file?fileId=883
+     *
+     * @param fileId 文件ID（业务附件）
+     * @return 解析结果，fileId 原样返回
+     */
+    @PostMapping("/parse-file")
+    public ApiResponse<DocDtos.ParseResult> parseFile(@RequestParam("fileId") Long fileId) {
+        try {
+            FileInfo info = fileInfoService.getById(fileId);
+            if (info == null) {
+                return ApiResponse.badRequest("文件不存在：" + fileId);
+            }
+            DocxParserService.ParseResult parsed;
+            try (InputStream in = fileInfoService.getFileInputStream(fileId)) {
+                parsed = docxParserService.parse(in);
+            }
+            DocDtos.ParseResult result = new DocDtos.ParseResult();
+            result.setFileId(fileId);
+            result.setHtml(parsed.html);
+            result.setPage(parsed.page);
+            result.setElementCount(parsed.elementCount);
+            result.setWarnings(parsed.warnings);
+            return success(result, "解析完成");
+        } catch (Exception ex) {
+            return exception(ex, "解析 Word 模板");
+        }
+    }
     // endregion
 
     // region 模板维护
