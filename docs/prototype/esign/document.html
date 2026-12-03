@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>文档签署 · 电子签名演示</title>
+<style>
+:root{
+  --primary:#2f6fed; --primary-weak:#eaf1ff; --primary-dark:#1f5bd7;
+  --green:#079455; --green-weak:#e7f6ee;
+  --amber:#dc6803; --amber-weak:#fef4e6;
+  --red:#d92d20; --red-weak:#fdeceb;
+  --text:#182230; --muted:#667085; --soft:#98a2b3;
+  --line:#e4e7ec; --line2:#eef1f5; --bg:#f5f7fb; --card:#fff;
+  --radius:14px; --radius-sm:9px;
+  --shadow:0 1px 2px rgba(16,24,40,.04), 0 10px 28px rgba(16,24,40,.05);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--text);
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+[hidden]{display:none!important}
+
+/* ---------- 布局 ---------- */
+.app{display:flex;min-height:100vh}
+.sidebar{
+  position:fixed;inset:0 auto 0 0;width:222px;background:#fff;
+  border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:10;
+}
+.brand{height:64px;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--line2)}
+.brand-mark{
+  width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,#2f6fed,#6d9bff);
+  color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px;
+}
+.brand-sub{font-size:11px;color:var(--soft)}
+.nav{padding:12px 10px;display:flex;flex-direction:column;gap:2px}
+.nav-item{
+  display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;
+  padding:9px 12px;border-radius:9px;color:var(--muted);text-align:left;text-decoration:none;font-size:13px;
+}
+.nav-item:hover{background:#f8fafc;color:var(--text)}
+.nav-item.active{background:var(--primary-weak);color:var(--primary-dark);font-weight:600}
+.side-foot{margin-top:auto;padding:14px 18px;border-top:1px solid var(--line2);font-size:11px;color:var(--soft);line-height:1.6}
+.main{margin-left:222px;flex:1;min-width:0}
+.topbar{
+  height:64px;background:#fff;border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:14px;padding:0 26px;position:sticky;top:0;z-index:5;
+}
+.page-title{font-size:15px;font-weight:700}
+.page-sub{font-size:12px;color:var(--soft)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.env-badge{font-size:11px;color:var(--amber);background:var(--amber-weak);border:1px solid #f9dbaf;border-radius:999px;padding:3px 9px}
+.env-badge.ok{color:var(--green);background:var(--green-weak);border-color:#bfe8d1}
+.user-chip{display:flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;border:1px solid var(--line);border-radius:999px;background:#fff}
+.avatar{width:28px;height:28px;border-radius:50%;background:#e6efff;color:var(--primary-dark);display:grid;place-items:center;font-weight:700;font-size:12px}
+.user-meta b{display:block;font-size:12px;line-height:1.2}
+.user-meta span{display:block;font-size:10.5px;color:var(--soft);line-height:1.3}
+.content{padding:20px 26px 50px;max-width:1180px}
+
+/* ---------- 工具栏 ---------- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.toolbar{
+  display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:8px 10px;margin-bottom:14px;
+  position:sticky;top:64px;z-index:4;
+}
+.toolbar .group{display:flex;align-items:center;gap:2px;padding-right:8px;margin-right:6px;border-right:1px solid var(--line2)}
+.toolbar .group:last-child{border-right:0;margin-right:0}
+.tool-btn{
+  min-width:30px;height:30px;padding:0 8px;border:1px solid transparent;background:transparent;
+  border-radius:7px;font-size:12.5px;color:#344054;display:inline-flex;align-items:center;justify-content:center;gap:5px;
+}
+.tool-btn:hover{background:#f2f4f7}
+.tool-btn.active{background:var(--primary-weak);color:var(--primary-dark);border-color:#c9dafc}
+.tool-btn.primary{background:var(--primary);color:#fff;border-color:var(--primary);font-weight:600}
+.tool-btn.primary:hover{background:var(--primary-dark)}
+.tool-btn:disabled{opacity:.45;cursor:not-allowed}
+.tool-btn.ghost-danger{color:var(--red)}
+.scope-label{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);padding:0 6px}
+.scope-label select{
+  padding:4px 6px;font-size:12px;border:1px solid var(--line);border-radius:7px;background:#fff;outline:none;
+}
+.scope-label select:disabled{opacity:.55}
+
+/* ---------- 纸张 ---------- */
+.paper-wrap{display:flex;justify-content:center;padding:6px 0 20px}
+.paper{
+  width:100%;max-width:820px;min-height:760px;background:#fff;border:1px solid var(--line);
+  border-radius:6px;box-shadow:0 2px 6px rgba(16,24,40,.05),0 18px 50px rgba(16,24,40,.07);
+  padding:56px 64px 64px;outline:none;font-size:13.5px;line-height:1.9;color:#1d2939;
+}
+.paper:focus{border-color:#c9dafc;box-shadow:0 0 0 3px rgba(47,111,237,.08),0 18px 50px rgba(16,24,40,.07)}
+.paper[contenteditable="false"]{background:#fcfcfd}
+.paper h1{font-size:22px;text-align:center;letter-spacing:4px;margin:0 0 8px}
+.paper .doc-meta{text-align:center;color:var(--muted);font-size:11.5px;margin:0 0 26px;padding-bottom:12px;border-bottom:1px solid var(--line2)}
+.paper h2{font-size:14px;margin:0 0 6px;padding-left:8px;border-left:3px solid var(--primary);line-height:1.2}
+.paper p{margin:6px 0}
+.paper .sign-line{margin-top:18px;display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap}
+.paper .doc-foot{margin-top:30px;color:var(--soft);font-size:11px;text-align:center}
+.paper table{width:100%;border-collapse:collapse;margin:8px 0}
+.paper td,.paper th{border:1px solid var(--line);padding:6px 10px;font-size:12.5px}
+.paper th{background:#fafbfc;font-weight:600}
+
+/* ---------- 区块 ---------- */
+.doc-block{position:relative;border-radius:6px;padding:10px 0;margin:6px 0;transition:background .15s}
+.paper.show-blocks .doc-block{outline:1px dashed #cdd5e0;outline-offset:6px}
+.doc-block:hover{background:#fbfcfe}
+.doc-block.block-locked{background:#fbfcfd}
+.doc-block.block-locked::after{
+  content:attr(data-sign-label);position:absolute;top:-8px;right:-4px;font-size:10px;line-height:1.6;
+  color:var(--green);background:var(--green-weak);border:1px solid #bfe8d1;border-radius:999px;padding:0 8px;
+}
+.doc-block.block-locked:hover{background:#fbfcfd}
+
+/* ---------- 签名占位与签名块 ---------- */
+.sig-slot{
+  display:inline-block;min-width:130px;padding:0 8px;border-bottom:1px dashed #98a2b3;
+  color:var(--primary);font-size:12px;cursor:pointer;user-select:none;
+}
+.sig-slot:hover{background:var(--primary-weak);border-radius:4px 4px 0 0}
+.sig-slot.signed{border-bottom-color:transparent;cursor:default;background:transparent;padding:0}
+.sig-block{
+  display:inline-flex;flex-direction:column;align-items:center;gap:1px;vertical-align:middle;
+  padding:0 6px 2px;margin:0 4px;
+}
+.sig-block img{height:46px;max-width:170px;object-fit:contain;display:block}
+.sig-block .sig-meta{font-size:10px;color:var(--muted);white-space:nowrap;line-height:1.4}
+.sig-block .sig-meaning{color:var(--primary-dark);font-weight:600}
+
+/* ---------- 页脚信息 ---------- */
+.doc-footbar{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px;
+  padding:10px 14px;border-radius:var(--radius);background:#fff;border:1px solid var(--line);
+  font-size:12px;color:var(--muted);box-shadow:var(--shadow);
+}
+.doc-footbar .spacer{margin-left:auto}
+.status-badge{font-size:11px;border-radius:999px;padding:2px 10px;border:1px solid var(--line);color:var(--muted);background:#f9fafb}
+.status-badge.ok{color:var(--green);background:var(--green-weak);border-color:#bfe8d1}
+
+/* ---------- 弹窗 ---------- */
+.modal{position:fixed;inset:0;background:rgba(16,24,40,.45);display:none;place-items:center;z-index:50;padding:20px}
+.modal.show{display:grid}
+.modal-card{background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(16,24,40,.28);width:min(520px,100%);max-height:92vh;overflow:auto}
+.modal-hd{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line2)}
+.modal-hd h3{margin:0;font-size:14px}
+.modal-hd .close{margin-left:auto;border:0;background:transparent;font-size:18px;color:var(--soft);line-height:1}
+.modal-bd{padding:18px 20px}
+.modal-ft{padding:14px 20px;border-top:1px solid var(--line2);display:flex;justify-content:flex-end;gap:10px}
+
+/* ---------- 表单 ---------- */
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field > label{font-size:12px;font-weight:600;color:#344054}
+.field .hint{font-size:11.5px;color:var(--soft)}
+input[type=password],select{
+  width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fff;padding:9px 11px;outline:none;
+}
+input[type=password]:focus,select:focus{border-color:#9db8f7;box-shadow:0 0 0 3px rgba(47,111,237,.12)}
+.check{display:flex;align-items:center;gap:8px;font-size:12px;color:#344054}
+.check input{width:14px;height:14px}
+.sig-preview{border:1px dashed #cdd5e0;border-radius:10px;background:#fcfdff;min-height:100px;display:grid;place-items:center;padding:10px;margin-bottom:12px}
+.sig-preview img{max-width:100%;max-height:92px;object-fit:contain}
+.sig-preview .empty{color:var(--soft);font-size:12px;text-align:center;line-height:1.7}
+.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;font-size:12.5px;font-weight:600;color:#344054}
+.btn:hover{background:#f9fafb}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-dark)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.alert{display:none;background:var(--red-weak);border:1px solid #f3c2bf;color:#912018;border-radius:9px;padding:8px 10px;font-size:12px;margin-bottom:10px}
+.alert.show{display:block}
+.note{background:#f8fafc;border:1px solid var(--line2);border-radius:10px;padding:10px 12px;font-size:12px;color:var(--muted)}
+.note b{color:#344054}
+
+/* ---------- Toast ---------- */
+#toast{position:fixed;top:18px;left:50%;transform:translate(-50%,-12px);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+.toast{background:#182230;color:#fff;border-radius:9px;padding:9px 14px;font-size:12.5px;box-shadow:0 8px 24px rgba(16,24,40,.25);opacity:0;transition:opacity .2s,transform .2s}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast.ok{background:#067647}
+.toast.err{background:#b42318}
+
+/* ---------- 打印 ---------- */
+@media print{
+  body{background:#fff}
+  .sidebar,.topbar,.toolbar,.doc-footbar,#toast,.modal{display:none!important}
+  .main{margin:0}
+  .content{padding:0;max-width:none}
+  .paper{box-shadow:none;border:0;max-width:none;padding:0;min-height:0}
+  .paper.show-blocks .doc-block{outline:0}
+  .sig-block img{height:44px}
+}
+
+@media (max-width:900px){
+  .sidebar{position:static;width:100%;flex-direction:row;align-items:center}
+  .main{margin-left:0}
+  .app{flex-direction:column}
+  .nav{flex-direction:row;overflow:auto}
+  .side-foot{display:none}
+  .paper{padding:32px 24px}
+  .toolbar{top:0}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ================= 侧边栏 ================= -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">签</div>
+      <div><div class="brand-sub">电子签名 · 原型</div></div>
+    </div>
+    <nav class="nav">
+      <a class="nav-item" href="index.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+        我的签名
+      </a>
+      <a class="nav-item" href="index.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        通用签名
+      </a>
+      <span class="nav-item active">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg>
+        文档签署
+      </span>
+      <a class="nav-item" href="template.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3h18v18H3z"/><path d="M3 9h18M9 21V9"/></svg>
+        记录模板
+      </a>
+      <a class="nav-item" href="index.html">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+        签名记录
+      </a>
+    </nav>
+    <div class="side-foot">
+      纯前端模拟，不调用后端<br />
+      数据与「签名原型」共享 localStorage
+    </div>
+  </aside>
+
+  <!-- ================= 主区域 ================= -->
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <div class="page-title">文档签署</div>
+        <div class="page-sub">在线文档按区块签署，支持同区块双签，签署内容立即锁定</div>
+      </div>
+      <div class="top-right">
+        <span class="env-badge" id="jsState">脚本未运行</span>
+        <span class="env-badge">模拟环境 · v3</span>
+        <div class="user-chip">
+          <div class="avatar">张</div>
+          <div class="user-meta"><b>张三</b><span>EMP001 · 质量部</span></div>
+        </div>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- 工具栏 -->
+      <div class="card toolbar" id="toolbar">
+        <div class="group">
+          <button class="tool-btn" data-cmd="bold" title="加粗"><b>B</b></button>
+          <button class="tool-btn" data-cmd="italic" title="斜体"><i>I</i></button>
+          <button class="tool-btn" data-cmd="underline" title="下划线"><u>U</u></button>
+        </div>
+        <div class="group">
+          <button class="tool-btn" data-cmd="formatBlock" data-value="h2" title="小标题">H₂</button>
+          <button class="tool-btn" data-cmd="insertUnorderedList" title="无序列表">• 列表</button>
+          <button class="tool-btn" data-cmd="insertOrderedList" title="有序列表">1. 列表</button>
+        </div>
+        <div class="group">
+          <button class="tool-btn" data-cmd="justifyLeft" title="左对齐">左</button>
+          <button class="tool-btn" data-cmd="justifyCenter" title="居中">中</button>
+          <button class="tool-btn" data-cmd="justifyRight" title="右对齐">右</button>
+        </div>
+        <div class="group">
+          <label class="scope-label" for="signScope">签署范围
+            <select id="signScope">
+              <option value="DOC">整篇文档</option>
+              <option value="BLOCK">当前区块</option>
+            </select>
+          </label>
+        </div>
+        <div class="group">
+          <button class="tool-btn primary" id="btnInsertSign">✍ 插入签名</button>
+          <button class="tool-btn" id="btnBlocks" title="显示/隐藏区块边界">▦ 区块</button>
+        </div>
+        <div class="group">
+          <button class="tool-btn" id="btnLock">🔒 锁定整篇</button>
+          <button class="tool-btn" id="btnSave">保存草稿</button>
+          <button class="tool-btn" id="btnPrint">打印 / PDF</button>
+          <button class="tool-btn ghost-danger" id="btnReset">重置</button>
+        </div>
+      </div>
+
+      <!-- 文档 -->
+      <div class="paper-wrap">
+        <div class="paper" id="paper" contenteditable="true" spellcheck="false">
+          <h1>生产批记录审核单</h1>
+          <p class="doc-meta">编号：BR-20261127-001　|　产品：复方甘草片　|　批号：20261127-01　|　版本：V1</p>
+
+          <section class="doc-block" data-block-id="B1" data-block-title="一、生产概况">
+            <h2>一、生产概况</h2>
+            <p>本批共投料 3 批，生产周期 2026-11-25 至 2026-11-27，各工序操作记录完整，物料平衡率 99.2%，未发生偏差。</p>
+          </section>
+
+          <section class="doc-block" data-block-id="B2" data-block-title="二、审核结论">
+            <h2>二、审核结论</h2>
+            <p>经审核，本批生产记录符合工艺规程与质量标准要求，<b>同意放行</b>。</p>
+            <p class="sign-line">审核人：<span class="sig-slot" data-meaning="REVIEW" data-label="审核人" contenteditable="false">点击签名</span></p>
+            <p class="sign-line">复核人：<span class="sig-slot" data-meaning="RECHECK" data-label="复核人" contenteditable="false">点击签名</span></p>
+          </section>
+
+          <section class="doc-block" data-block-id="B3" data-block-title="三、批准">
+            <h2>三、批准</h2>
+            <p class="sign-line">批准人：<span class="sig-slot" data-meaning="APPROVE" data-label="批准人" contenteditable="false">点击签名</span></p>
+          </section>
+
+          <p class="doc-foot">本文件为电子记录，签名后内容不可修改。</p>
+        </div>
+      </div>
+
+      <!-- 页脚信息 -->
+      <div class="doc-footbar">
+        <span class="status-badge" id="docStatus">草稿 · 可编辑</span>
+        <span>区块：<b id="blockStat">0 / 3 已签署</b></span>
+        <span>文档摘要：<code class="mono" id="docHash" style="font-size:11px">—</code></span>
+        <span class="spacer"></span>
+        <button class="btn" id="btnVerify" style="padding:5px 10px;font-size:11.5px">验签</button>
+      </div>
+
+      <div class="note" style="margin-top:14px">
+        <b>分块与双签：</b>文档按章节拆成区块。签署范围选「当前区块」时，只锁定该区块，其余区块仍可编辑；
+        同一个区块可以有多个签名位（如审核 + 复核）：首签后内容即冻结，剩余签名位可继续补签，签满后标签显示 2/2。
+        选「整篇文档」则签完整篇立即只读。
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ================= 签名弹窗 ================= -->
+<div class="modal" id="signModal">
+  <div class="modal-card">
+    <div class="modal-hd">
+      <h3 id="signModalTitle">插入电子签名</h3>
+      <button class="close" id="btnCloseSign" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-bd">
+      <div class="alert" id="signError"></div>
+
+      <div class="field">
+        <label>签署范围</label>
+        <div class="note" style="padding:8px 10px" id="scopeHint">整篇文档</div>
+      </div>
+
+      <div class="field">
+        <label for="signerSelect">签署人</label>
+        <select id="signerSelect">
+          <option value="ZS">张三 · EMP001 · 质量部 · 质量主管</option>
+          <option value="LS">李四 · EMP002 · 质量部 · QA 复核员</option>
+        </select>
+        <span class="hint">演示环境共用一张签名图；正式环境按签署人取各自签名档案</span>
+      </div>
+
+      <div class="field">
+        <label>签名图</label>
+        <div class="sig-preview" id="signPreview"><span class="empty">尚未设置签名</span></div>
+        <div class="hint" id="signPreviewHint"></div>
+      </div>
+
+      <div class="field">
+        <label for="signMeaning">签名含义</label>
+        <select id="signMeaning">
+          <option value="REVIEW">审核（REVIEW）</option>
+          <option value="RECHECK">复核（RECHECK）</option>
+          <option value="APPROVE">批准（APPROVE）</option>
+          <option value="CONFIRM">确认（CONFIRM）</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label class="check"><input type="checkbox" id="withMeta" checked /> 同时插入姓名与签署时间</label>
+      </div>
+
+      <div class="field">
+        <label for="signPassword">登录密码（二次确认）</label>
+        <input type="password" id="signPassword" placeholder="请输入登录密码" autocomplete="off" />
+        <span class="hint">演示密码：123456</span>
+      </div>
+    </div>
+    <div class="modal-ft">
+      <button class="btn" id="btnCancelSign">取消</button>
+      <button class="btn primary" id="btnConfirmSign">确认签署</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* =========================================================
+ * 文档签署演示（分块版）
+ * 说明：纯前端，签名图与签名记录与「签名原型」共享 localStorage。
+ * 要点：文档按 section 分块；签署可作用于整篇或当前区块；
+ *       签署后对应范围 contenteditable=false，立即只读。
+ * ========================================================= */
+(function () {
+  'use strict';
+
+  /* ---------------- 常量与状态 ---------------- */
+  var STORE_PROFILE = 'esign.profile';
+  var STORE_RECORDS = 'esign.records';
+  var STORE_DOC = 'esign.document';
+  var STORE_LOCK = 'esign.lock';
+  var DEMO_PASSWORD = '123456';
+  var DOC_NO = 'BR-20261127-001';
+  var HASH_REAL = !!(window.crypto && window.crypto.subtle);
+
+  /** 演示用签署人（正式环境取当前登录账号的人员档案） */
+  var SIGNERS = {
+    ZS: { name: '张三', employeeNo: 'EMP001', department: '质量部' },
+    LS: { name: '李四', employeeNo: 'EMP002', department: '质量部' }
+  };
+
+  var memoryStore = {};
+  var storageBlocked = false;
+  var profile = null;
+  var records = [];
+  var locked = false;          // 整篇是否锁定
+  var pendingSlot = null;      // 点击的签名占位
+  var savedRange = null;       // 光标位置
+  var saveTimer = null;
+  var templateHTML = '';       // 初始模板，用于重置
+
+  /* ---------------- 存储 ---------------- */
+  function storeGet(key) {
+    try { return localStorage.getItem(key); }
+    catch (e) { storageBlocked = true; return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : null; }
+  }
+  function storeSet(key, value) {
+    try { localStorage.setItem(key, value); }
+    catch (e) { storageBlocked = true; memoryStore[key] = value; }
+  }
+  function storeRemove(key) {
+    try { localStorage.removeItem(key); }
+    catch (e) { storageBlocked = true; delete memoryStore[key]; }
+  }
+
+  /* ---------------- 工具 ---------------- */
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function padN(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtTime(d) {
+    return d.getFullYear() + '-' + padN(d.getMonth() + 1) + '-' + padN(d.getDate()) + ' ' +
+      padN(d.getHours()) + ':' + padN(d.getMinutes()) + ':' + padN(d.getSeconds());
+  }
+  function todayStamp() {
+    var d = new Date();
+    return '' + d.getFullYear() + padN(d.getMonth() + 1) + padN(d.getDate());
+  }
+  function toast(msg, type) {
+    var box = $('toast');
+    var el = document.createElement('div');
+    el.className = 'toast ' + (type || '');
+    el.textContent = msg;
+    box.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('show'); });
+    setTimeout(function () {
+      el.classList.remove('show');
+      setTimeout(function () { el.remove(); }, 220);
+    }, 2200);
+  }
+  function digest(text) {
+    if (HASH_REAL && typeof TextEncoder !== 'undefined') {
+      return window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+        .then(function (buf) {
+          return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+            return ('0' + b.toString(16)).slice(-2);
+          }).join('');
+        })
+        .catch(function () { return fallbackDigest(text); });
+    }
+    return Promise.resolve(fallbackDigest(text));
+  }
+  function fallbackDigest(text) {
+    var h1 = 0x811c9dc5, h2 = 0x01000193, i, c;
+    for (i = 0; i < text.length; i++) {
+      c = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+      h2 = (h2 + Math.imul(c, 31)) >>> 0;
+    }
+    var seed = ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
+    return (seed + seed + seed + seed).slice(0, 64);
+  }
+  function shortHash(h) { return h ? h.slice(0, 16) + '…' : '—'; }
+
+  /* ---------------- 签名档案与记录 ---------------- */
+  function loadProfile() {
+    try {
+      var raw = storeGet(STORE_PROFILE);
+      var p = raw ? JSON.parse(raw) : null;
+      return p && p.image ? p : null;
+    } catch (e) { return null; }
+  }
+  function loadRecords() {
+    try {
+      var arr = JSON.parse(storeGet(STORE_RECORDS) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function saveRecords(arr) {
+    records = arr.slice(0, 30);
+    storeSet(STORE_RECORDS, JSON.stringify(records));
+  }
+  function getLock() {
+    try { return JSON.parse(storeGet(STORE_LOCK)) || { fails: 0, until: 0 }; }
+    catch (e) { return { fails: 0, until: 0 }; }
+  }
+  function setLock(v) { storeSet(STORE_LOCK, JSON.stringify(v)); }
+
+  /* ---------------- 文本与摘要 ---------------- */
+  function plainOf(el) {
+    return (el.innerText || el.textContent || '')
+      .replace(/\u00a0/g, ' ')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  /** 区块文本：去掉签名块和占位文字，保证签署前后一致 */
+  function blockPlainText(block) {
+    var clone = block.cloneNode(true);
+    Array.prototype.forEach.call(clone.querySelectorAll('.sig-block'), function (b) { b.remove(); });
+    Array.prototype.forEach.call(clone.querySelectorAll('.sig-slot'), function (s) { s.textContent = ''; });
+    return plainOf(clone);
+  }
+
+  /** 整篇文本：去掉所有签名块与占位文字 */
+  function docPlainText() {
+    var clone = $('paper').cloneNode(true);
+    Array.prototype.forEach.call(clone.querySelectorAll('.sig-block'), function (b) { b.remove(); });
+    Array.prototype.forEach.call(clone.querySelectorAll('.sig-slot'), function (s) { s.textContent = ''; });
+    return plainOf(clone);
+  }
+
+  function buildSnapshot(scope, block) {
+    if (scope === 'BLOCK' && block) {
+      return JSON.stringify({
+        docNo: DOC_NO,
+        scope: 'BLOCK',
+        blockId: block.getAttribute('data-block-id'),
+        blockTitle: block.getAttribute('data-block-title'),
+        content: blockPlainText(block)
+      });
+    }
+    return JSON.stringify({ docNo: DOC_NO, scope: 'DOC', content: docPlainText() });
+  }
+
+  function snapshotForRecord(rec) {
+    if (rec.scope === 'BLOCK') {
+      var block = document.querySelector('[data-block-id="' + rec.blockId + '"]');
+      if (!block) return null;
+      return buildSnapshot('BLOCK', block);
+    }
+    return buildSnapshot('DOC', null);
+  }
+
+  function refreshDocHash() {
+    digest(buildSnapshot('DOC', null)).then(function (h) {
+      $('docHash').textContent = shortHash(h);
+      $('docHash').title = h;
+    });
+  }
+
+  function refreshBlockStat() {
+    var all = document.querySelectorAll('.doc-block');
+    var done = document.querySelectorAll('.doc-block.block-locked');
+    $('blockStat').textContent = locked
+      ? ('整篇已签署 · ' + all.length + ' 个区块')
+      : (done.length + ' / ' + all.length + ' 已签署');
+  }
+
+  /** 区块签名进度：total=签名位数，signed=已签数 */
+  function blockSignState(block) {
+    var total = block.querySelectorAll('.sig-slot').length;
+    var signed = block.querySelectorAll('.sig-slot.signed').length;
+    return { total: total, signed: signed, done: total > 0 && signed >= total };
+  }
+
+  /** 刷新区块右上角标签：1/2、2/2 */
+  function refreshBlockLabels() {
+    Array.prototype.forEach.call(document.querySelectorAll('.doc-block'), function (b) {
+      if (!b.classList.contains('block-locked')) {
+        b.removeAttribute('data-sign-label');
+        return;
+      }
+      var st = blockSignState(b);
+      b.setAttribute('data-sign-label',
+        st.total ? ('🔒 已签 ' + st.signed + '/' + st.total) : '🔒 已签署');
+    });
+  }
+
+  /** 根据当前锁定状态刷新按钮文案与可用性 */
+  function refreshLockUI() {
+    var anyBlockLocked = !!document.querySelector('.doc-block.block-locked');
+    var badge = $('docStatus');
+    if (locked) {
+      badge.textContent = '整篇已锁定 · 不可编辑';
+      badge.className = 'status-badge ok';
+    } else if (anyBlockLocked) {
+      badge.textContent = '部分区块已签署 · 其余可编辑';
+      badge.className = 'status-badge ok';
+    } else {
+      badge.textContent = '草稿 · 可编辑';
+      badge.className = 'status-badge';
+    }
+    $('btnLock').innerHTML = (locked || anyBlockLocked) ? '🔓 解锁（演示）' : '🔒 锁定整篇';
+    $('btnInsertSign').disabled = locked;
+    $('signScope').disabled = locked;
+    Array.prototype.forEach.call(document.querySelectorAll('#toolbar [data-cmd]'), function (b) {
+      b.disabled = locked;
+    });
+  }
+
+  /* ---------------- 锁定 ---------------- */
+  function lockBlock(block, next) {
+    if (!block) return;
+    block.classList.toggle('block-locked', next);
+    if (next) {
+      block.setAttribute('contenteditable', 'false');
+      // 若光标还在该区块内，立即移出，避免锁定后仍能输入
+      var sel = window.getSelection();
+      if (sel && sel.anchorNode && block.contains(sel.anchorNode)) sel.removeAllRanges();
+    } else {
+      block.removeAttribute('contenteditable');
+    }
+    refreshBlockLabels();
+  }
+
+  function setLocked(next, silent) {
+    locked = next;
+    var paper = $('paper');
+    paper.contentEditable = next ? 'false' : 'true';
+    if (next) {
+      paper.blur();
+      var sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+    }
+    refreshLockUI();
+    refreshBlockStat();
+    if (!silent) toast(next ? '文档已锁定，内容不可修改' : '已解锁（演示用）', 'ok');
+  }
+
+  /** 解锁所有区块与整篇 */
+  function unlockAll() {
+    Array.prototype.forEach.call(document.querySelectorAll('.doc-block'), function (b) {
+      lockBlock(b, false);
+    });
+    setLocked(false, true);
+    refreshBlockStat();
+    saveDoc();
+  }
+
+  /* ---------------- 保存 / 恢复 ---------------- */
+  function saveDoc() {
+    storeSet(STORE_DOC, JSON.stringify({
+      html: $('paper').innerHTML,
+      locked: locked,
+      savedAt: fmtTime(new Date())
+    }));
+    refreshDocHash();
+    refreshBlockStat();
+  }
+
+  function loadDoc() {
+    var raw = storeGet(STORE_DOC);
+    if (!raw) return false;
+    try {
+      var d = JSON.parse(raw);
+      if (d && d.html) {
+        $('paper').innerHTML = d.html;
+        setLocked(!!d.locked, true);
+        refreshBlockStat();
+        return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  /* ---------------- 光标与插入 ---------------- */
+  function exec(cmd, value) {
+    $('paper').focus();
+    try { document.execCommand(cmd, false, value || null); }
+    catch (e) { toast('该操作在当前浏览器不可用', 'err'); }
+    saveDoc();
+  }
+
+  function saveSelection() {
+    var sel = window.getSelection();
+    if (sel && sel.rangeCount && $('paper').contains(sel.anchorNode)) {
+      savedRange = sel.getRangeAt(0).cloneRange();
+    }
+  }
+
+  function restoreSelection() {
+    if (!savedRange) return false;
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(savedRange);
+    return true;
+  }
+
+  function blockOfRange(range) {
+    if (!range) return null;
+    var node = range.startContainer;
+    var el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return el ? el.closest('.doc-block') : null;
+  }
+
+  function currentBlock() {
+    if (pendingSlot) return pendingSlot.closest('.doc-block');
+    return blockOfRange(savedRange);
+  }
+
+  function signBlockHTML(rec, withMeta) {
+    var meta = '';
+    if (withMeta) {
+      meta = '<span class="sig-meta"><span class="sig-meaning">' + esc(rec.meaningLabel) + '</span> · ' +
+        esc(rec.signerName) + ' · ' + esc(rec.signedAt) + '</span>';
+    }
+    return '<span class="sig-block" contenteditable="false" data-sign-no="' + esc(rec.signNo) + '">' +
+      '<img alt="电子签名" src="' + rec.image + '" />' + meta + '</span>';
+  }
+
+  function insertBlock(html) {
+    if (pendingSlot) {
+      var slot = pendingSlot;
+      slot.classList.add('signed');
+      slot.innerHTML = html;
+      pendingSlot = null;
+      return;
+    }
+    var paper = $('paper');
+    paper.focus();
+    if (!restoreSelection()) {
+      var wrap = document.createElement('span');
+      wrap.innerHTML = html;
+      paper.appendChild(wrap.firstChild);
+      return;
+    }
+    var sel = window.getSelection();
+    if (!sel.rangeCount) return;
+    var range = sel.getRangeAt(0);
+    range.deleteContents();
+    var temp = document.createElement('div');
+    temp.innerHTML = html;
+    var node = temp.firstChild;
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  /* ---------------- 签名弹窗 ---------------- */
+  function refreshPreview() {
+    var box = $('signPreview');
+    if (profile && profile.image) {
+      box.innerHTML = '<img alt="签名" src="' + profile.image + '" />';
+      $('signPreviewHint').innerHTML = profile.enabled
+        ? '使用「我的签名」中已保存的签名图'
+        : '签名已停用，请先到「我的签名」启用';
+    } else {
+      box.innerHTML = '<span class="empty">尚未设置签名<br />请先到 <a href="index.html">我的签名</a> 采集并保存</span>';
+      $('signPreviewHint').textContent = '';
+    }
+  }
+
+  function scopeLabel(scope, block) {
+    if (scope === 'BLOCK' && block) {
+      return '仅锁定区块：' + (block.getAttribute('data-block-title') || '未命名区块');
+    }
+    return '整篇文档（签署后全篇只读）';
+  }
+
+  function openSignModal(slot) {
+    profile = loadProfile();   // 可能刚在「我的签名」页保存过，重新读取
+    pendingSlot = slot || null;
+    if (!pendingSlot) saveSelection();
+    var scope = $('signScope').value;
+    var block = currentBlock();
+    if (scope === 'BLOCK' && !block) {
+      toast('请先把光标放到某个区块内', 'err');
+      return;
+    }
+    $('signModalTitle').textContent = slot
+      ? ('插入签名 · ' + slot.getAttribute('data-label'))
+      : '在光标处插入签名';
+    $('scopeHint').textContent = scopeLabel(scope, block);
+    $('signMeaning').value = slot
+      ? (slot.getAttribute('data-meaning') || 'REVIEW')
+      : (scope === 'BLOCK' ? 'CONFIRM' : 'APPROVE');
+    // 复核人默认切换到李四，演示双人签署
+    var label = slot ? (slot.getAttribute('data-label') || '') : '';
+    $('signerSelect').value = (label === '复核人') ? 'LS' : 'ZS';
+    $('signPassword').value = '';
+    $('signError').classList.remove('show');
+    refreshPreview();
+    $('signModal').classList.add('show');
+    setTimeout(function () { $('signPassword').focus(); }, 50);
+  }
+
+  function closeSignModal() {
+    $('signModal').classList.remove('show');
+    pendingSlot = null;
+  }
+
+  function showError(msg) {
+    var el = $('signError');
+    el.textContent = msg;
+    el.classList.add('show');
+  }
+
+  function meaningLabel(code) {
+    if (code === 'APPROVE') return '批准';
+    if (code === 'REVIEW') return '审核';
+    if (code === 'RECHECK') return '复核';
+    return '确认';
+  }
+
+  /* ---------------- 签署 ---------------- */
+  function doSign() {
+    var scope = $('signScope').value;
+    var block = currentBlock();
+
+    if (scope === 'BLOCK' && !block) { showError('请把光标放到某个区块内再签署'); return; }
+    if (scope === 'BLOCK' && block) {
+      var st = blockSignState(block);
+      if (st.total === 0) { showError('该区块没有签名位，请改用「整篇文档」签署'); return; }
+      if (st.done) { showError('该区块签名已完成（' + st.signed + '/' + st.total + '）'); return; }
+    }
+
+    var pwd = $('signPassword').value;
+    if (!pwd) { showError('请输入登录密码'); return; }
+    if (!profile || !profile.image) { showError('尚未设置签名，请先到「我的签名」采集'); return; }
+    if (!profile.enabled) { showError('签名已停用，请先到「我的签名」启用'); return; }
+
+    var lock = getLock();
+    if (lock.until && lock.until > Date.now()) {
+      showError('密码已锁定，请约 ' + Math.ceil((lock.until - Date.now()) / 60000) + ' 分钟后重试');
+      return;
+    }
+    if (pwd !== DEMO_PASSWORD) {
+      lock.fails = (lock.fails || 0) + 1;
+      if (lock.fails >= 5) {
+        lock.until = Date.now() + 30 * 60 * 1000;
+        lock.fails = 0;
+        setLock(lock);
+        showError('密码错误次数过多，已锁定 30 分钟');
+      } else {
+        setLock(lock);
+        showError('密码错误，还可尝试 ' + (5 - lock.fails) + ' 次');
+      }
+      $('signPassword').value = '';
+      return;
+    }
+    setLock({ fails: 0, until: 0 });
+
+    var btn = $('btnConfirmSign');
+    btn.disabled = true;
+    btn.textContent = '签署中…';
+
+    var meaning = $('signMeaning').value;
+    var signer = SIGNERS[$('signerSelect').value] || SIGNERS.ZS;
+    var snapshot = buildSnapshot(scope, block);
+
+    digest(snapshot).then(function (hash) {
+      var seq = records.filter(function (x) { return x.day === todayStamp(); }).length + 1;
+      var rec = {
+        id: 'd' + Date.now(),
+        day: todayStamp(),
+        signNo: 'ES-' + todayStamp() + '-' + ('000' + seq).slice(-4),
+        bizType: 'DOCUMENT',
+        bizId: DOC_NO,
+        scope: scope,
+        blockId: block ? block.getAttribute('data-block-id') : null,
+        blockTitle: block ? block.getAttribute('data-block-title') : null,
+        meaning: meaning,
+        meaningLabel: meaningLabel(meaning),
+        signerName: signer.name,
+        employeeNo: signer.employeeNo,
+        department: signer.department,
+        image: profile.image,
+        contentSnapshot: snapshot,
+        contentHash: hash,
+        provider: 'LOCAL',
+        signStatus: 'SIGNED',
+        signedAt: fmtTime(new Date()),
+        verify: null
+      };
+
+      records.unshift(rec);
+      saveRecords(records);
+
+      insertBlock(signBlockHTML(rec, $('withMeta').checked));
+      closeSignModal();
+
+      // 签署后立即锁定对应范围
+      if (scope === 'BLOCK' && block) {
+        lockBlock(block, true);
+        refreshBlockStat();
+        refreshLockUI();
+      } else {
+        setLocked(true, true);
+      }
+
+      saveDoc();
+      refreshDocHash();
+      refreshBlockStat();
+
+      btn.disabled = false;
+      btn.textContent = '确认签署';
+      toast('签署完成 · ' + rec.signNo, 'ok');
+
+      // 仅提示，不强制整篇锁定：锁定范围遵循用户选择
+      if (!document.querySelector('.sig-slot:not(.signed)')) {
+        toast('所有签名位已完成', 'ok');
+      }
+    }).catch(function () {
+      btn.disabled = false;
+      btn.textContent = '确认签署';
+      showError('签署失败，请重试');
+    });
+  }
+
+  /* ---------------- 验签 ---------------- */
+  function verifyDoc() {
+    records = loadRecords();
+    var list = records.filter(function (r) { return r.bizType === 'DOCUMENT' && r.bizId === DOC_NO; });
+    if (!list.length) { toast('本文档还没有签名记录', 'err'); return; }
+
+    var checks = list.map(function (r) {
+      var text = snapshotForRecord(r);
+      if (text == null) {
+        return Promise.resolve({ rec: r, ok: false, reason: '区块已不存在' });
+      }
+      return digest(text).then(function (h) {
+        return { rec: r, ok: h === r.contentHash };
+      });
+    });
+
+    Promise.all(checks).then(function (results) {
+      var bad = results.filter(function (x) { return !x.ok; });
+      if (!bad.length) {
+        toast('验签通过：' + results.length + ' 条签名与当前内容一致', 'ok');
+      } else {
+        var b = bad[0].rec;
+        var name = b.scope === 'BLOCK' ? ('区块「' + (b.blockTitle || b.blockId) + '」') : '整篇文档';
+        toast('验签失败：' + name + ' 在签名后已变更', 'err');
+      }
+    });
+  }
+
+  /* ---------------- 重置 ---------------- */
+  function resetDoc() {
+    if (!confirm('重置为初始文档？已插入的签名将从正文中清除（签名记录保留）。')) return;
+    $('paper').innerHTML = templateHTML;
+    unlockAll();
+    saveDoc();
+    refreshDocHash();
+    refreshBlockStat();
+    toast('文档已重置');
+  }
+
+  /* ---------------- 初始化 ---------------- */
+  var inited = false;
+  function init() {
+    if (inited) return;
+    inited = true;
+
+    window.addEventListener('error', function (e) {
+      try { toast('脚本异常：' + (e.message || '未知错误'), 'err'); } catch (x) { /* ignore */ }
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      try { toast('操作失败：' + ((e.reason && e.reason.message) || '未知错误'), 'err'); } catch (x) { /* ignore */ }
+    });
+
+    templateHTML = $('paper').innerHTML;
+    profile = loadProfile();
+    records = loadRecords();
+
+    var jsState = $('jsState');
+    if (jsState) {
+      jsState.textContent = '脚本就绪';
+      jsState.classList.add('ok');
+    }
+
+    if (!loadDoc()) {
+      setLocked(false, true);
+    }
+    refreshDocHash();
+    refreshBlockStat();
+    refreshBlockLabels();
+    refreshLockUI();
+
+    // 工具栏
+    Array.prototype.forEach.call(document.querySelectorAll('#toolbar [data-cmd]'), function (b) {
+      b.addEventListener('click', function () {
+        if (locked) return;
+        exec(b.getAttribute('data-cmd'), b.getAttribute('data-value'));
+      });
+    });
+
+    $('btnInsertSign').addEventListener('click', function () {
+      if (locked) { toast('整篇已锁定，请先解锁', 'err'); return; }
+      openSignModal(null);
+    });
+    $('btnBlocks').addEventListener('click', function () {
+      $('paper').classList.toggle('show-blocks');
+      $('btnBlocks').classList.toggle('active');
+    });
+    $('btnLock').addEventListener('click', function () {
+      var anyBlockLocked = !!document.querySelector('.doc-block.block-locked');
+      if (locked || anyBlockLocked) {
+        unlockAll();
+        toast('已解锁（演示用，正式环境需审批）', 'ok');
+        return;
+      }
+      if (!document.querySelector('.sig-block')) {
+        toast('文档还没有签名，先插入签名再锁定', 'err');
+        return;
+      }
+      setLocked(true);
+    });
+    $('btnSave').addEventListener('click', function () { saveDoc(); toast('草稿已保存', 'ok'); });
+    $('btnPrint').addEventListener('click', function () { window.print(); });
+    $('btnReset').addEventListener('click', resetDoc);
+    $('btnVerify').addEventListener('click', verifyDoc);
+
+    // 区块点击：签名占位与整块锁定
+    $('paper').addEventListener('click', function (e) {
+      var slot = e.target.closest('.sig-slot');
+      if (slot && !slot.classList.contains('signed')) {
+        // 整篇锁定只阻止改内容，不阻止补齐剩余签名
+        openSignModal(slot);
+      }
+    });
+
+    // 记录光标
+    $('paper').addEventListener('keyup', saveSelection);
+    $('paper').addEventListener('mouseup', saveSelection);
+    $('paper').addEventListener('input', function () {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(function () { saveDoc(); refreshDocHash(); }, 800);
+    });
+
+    // 弹窗
+    $('btnCloseSign').addEventListener('click', closeSignModal);
+    $('btnCancelSign').addEventListener('click', closeSignModal);
+    $('btnConfirmSign').addEventListener('click', doSign);
+    $('signPassword').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') doSign();
+    });
+    $('signModal').addEventListener('click', function (e) {
+      if (e.target === $('signModal')) closeSignModal();
+    });
+
+    if (storageBlocked) {
+      setTimeout(function () { toast('浏览器限制本地存储，本次内容仅保存在内存中', 'err'); }, 800);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>

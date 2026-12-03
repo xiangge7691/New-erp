@@ -1,0 +1,1435 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>电子签名 · 前端模拟</title>
+<style>
+:root{
+  --primary:#2f6fed; --primary-weak:#eaf1ff; --primary-dark:#1f5bd7;
+  --green:#079455; --green-weak:#e7f6ee;
+  --amber:#dc6803; --amber-weak:#fef4e6;
+  --red:#d92d20; --red-weak:#fdeceb;
+  --text:#182230; --muted:#667085; --soft:#98a2b3;
+  --line:#e4e7ec; --line2:#eef1f5; --bg:#f5f7fb; --card:#fff;
+  --radius:14px; --radius-sm:9px;
+  --shadow:0 1px 2px rgba(16,24,40,.04), 0 10px 28px rgba(16,24,40,.05);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--text);
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+/* ---------- 布局 ---------- */
+.app{display:flex;min-height:100vh}
+.sidebar{
+  position:fixed;inset:0 auto 0 0;width:222px;background:#fff;
+  border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:10;
+}
+.brand{height:64px;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--line2)}
+.brand-mark{
+  width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,#2f6fed,#6d9bff);
+  color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px;letter-spacing:-.5px;
+}
+.brand-name{font-weight:700;font-size:14px}
+.brand-sub{font-size:11px;color:var(--soft)}
+.nav{padding:12px 10px;display:flex;flex-direction:column;gap:2px}
+.nav-item{
+  display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;
+  padding:9px 12px;border-radius:9px;color:var(--muted);text-align:left;
+}
+.nav-item svg{flex:none;opacity:.85}
+.nav-item:hover{background:#f8fafc;color:var(--text)}
+.nav-item.active{background:var(--primary-weak);color:var(--primary-dark);font-weight:600}
+.side-foot{margin-top:auto;padding:14px 18px;border-top:1px solid var(--line2);font-size:11px;color:var(--soft);line-height:1.6}
+.main{margin-left:222px;flex:1;min-width:0}
+.topbar{
+  height:64px;background:#fff;border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:14px;padding:0 26px;position:sticky;top:0;z-index:5;
+}
+.page-title{font-size:15px;font-weight:700}
+.page-sub{font-size:12px;color:var(--soft)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.env-badge{
+  font-size:11px;color:var(--amber);background:var(--amber-weak);
+  border:1px solid #f9dbaf;border-radius:999px;padding:3px 9px;
+}
+.user-chip{display:flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;border:1px solid var(--line);border-radius:999px;background:#fff}
+.avatar{width:28px;height:28px;border-radius:50%;background:#e6efff;color:var(--primary-dark);display:grid;place-items:center;font-weight:700;font-size:12px}
+.user-meta b{display:block;font-size:12px;line-height:1.2}
+.user-meta span{display:block;font-size:10.5px;color:var(--soft);line-height:1.3}
+.content{padding:22px 26px 40px;max-width:1280px}
+.view{display:none}
+.view.active{display:block}
+
+/* ---------- 卡片 ---------- */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.card-hd{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line2)}
+.card-hd h3{margin:0;font-size:13.5px;font-weight:700}
+.card-hd .spacer{margin-left:auto}
+.card-bd{padding:18px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid-sign{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:960px){
+  .grid-2,.grid-sign{grid-template-columns:1fr}
+  .sidebar{position:static;width:100%;flex-direction:row;align-items:center}
+  .main{margin-left:0}
+  .nav{flex-direction:row;overflow:auto}
+  .side-foot{display:none}
+  .app{flex-direction:column}
+}
+
+/* ---------- 表单 ---------- */
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field > label{font-size:12px;font-weight:600;color:#344054}
+.field .hint{font-size:11.5px;color:var(--soft)}
+input[type=text],input[type=password],select,textarea{
+  width:100%;border:1px solid var(--line);border-radius:var(--radius-sm);
+  background:#fff;padding:9px 11px;outline:none;transition:border-color .15s, box-shadow .15s;
+}
+input:focus,select:focus,textarea:focus{border-color:#9db8f7;box-shadow:0 0 0 3px rgba(47,111,237,.12)}
+textarea{resize:vertical;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row.between{justify-content:space-between}
+.row.end{justify-content:flex-end}
+
+/* ---------- 按钮 ---------- */
+.btn{
+  border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;
+  font-size:12.5px;font-weight:600;color:#344054;display:inline-flex;align-items:center;gap:6px;
+}
+.btn:hover{background:#f9fafb}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-dark)}
+.btn.lg{padding:10px 18px;font-size:13px}
+.btn.sm{padding:5px 10px;font-size:11.5px;border-radius:8px}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{background:#f2f4f7}
+.btn.danger-ghost{color:var(--red);border-color:#f3c2bf;background:#fff}
+.btn.danger-ghost:hover{background:var(--red-weak)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+
+/* ---------- 徽标 ---------- */
+.badge{font-size:11px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);color:var(--muted);background:#f9fafb}
+.badge.ok{color:var(--green);background:var(--green-weak);border-color:#bfe8d1}
+.badge.off{color:var(--muted);background:#f2f4f7;border-color:var(--line)}
+.badge.warn{color:var(--amber);background:var(--amber-weak);border-color:#f9dbaf}
+.badge.err{color:var(--red);background:var(--red-weak);border-color:#f3c2bf}
+
+/* ---------- 签名展示 ---------- */
+.sig-frame{
+  border:1px dashed #cdd5e0;border-radius:10px;background:#fcfdff;
+  min-height:132px;display:grid;place-items:center;padding:10px;position:relative;overflow:hidden;
+}
+.sig-frame img{max-width:100%;max-height:118px;object-fit:contain}
+.sig-frame .empty{color:var(--soft);font-size:12px}
+.sig-frame.sm{min-height:96px}
+.meta{margin:12px 0 0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:12px}
+.meta dt{color:var(--soft)}
+.meta dd{margin:0;color:#344054}
+
+/* ---------- 手写板 ---------- */
+.pad-wrap{
+  position:relative;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden;
+  background-image:linear-gradient(#f1f4f9 1px, transparent 1px);
+  background-size:100% 32px;
+}
+.pad-wrap canvas{display:block;width:100%;height:auto;touch-action:none;cursor:crosshair}
+.pad-hint{
+  position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+  color:#c3cad6;font-size:12px;pointer-events:none;user-select:none;letter-spacing:2px;
+}
+.pad-hint.hide{display:none}
+
+/* ---------- 分段控件 ---------- */
+.seg{display:inline-flex;background:#f2f4f7;border-radius:10px;padding:3px;gap:2px;margin-bottom:12px}
+.seg button{
+  border:0;background:transparent;border-radius:8px;padding:6px 12px;font-size:12px;color:var(--muted);
+}
+.seg button.active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.08)}
+
+/* ---------- 上传 ---------- */
+.drop{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  border:1px dashed #cdd5e0;border-radius:10px;background:#fcfdff;padding:26px 16px;text-align:center;
+  color:var(--muted);cursor:pointer;transition:border-color .15s, background .15s;
+}
+.drop:hover,.drop.drag{border-color:#9db8f7;background:#f7faff}
+.drop b{color:var(--primary-dark);font-size:12.5px}
+.drop span{font-size:11.5px;color:var(--soft)}
+
+/* ---------- 说明块 ---------- */
+.note{background:#f8fafc;border:1px solid var(--line2);border-radius:10px;padding:12px 14px;font-size:12px;color:var(--muted)}
+.note b{color:#344054}
+.quote{
+  border-left:3px solid var(--primary);background:var(--primary-weak);
+  padding:12px 14px;border-radius:0 10px 10px 0;font-size:12.5px;color:#1d3a7a;line-height:1.7;
+}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:12px;margin:0}
+.kv dt{color:var(--soft)}
+.kv dd{margin:0}
+
+/* ---------- 本人信息 ---------- */
+.person{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.person .avatar{width:38px;height:38px;font-size:14px}
+.person b{display:block;font-size:13px}
+.person span{display:block;font-size:11.5px;color:var(--soft)}
+
+/* ---------- 表格 ---------- */
+table{width:100%;border-collapse:collapse}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line2);font-size:12px;vertical-align:middle}
+th{font-size:11.5px;color:var(--soft);font-weight:600;background:#fafbfc}
+tbody tr:hover{background:#fafcff}
+.thumb{width:88px;height:36px;border:1px dashed #dbe1ea;border-radius:6px;background:#fff;display:grid;place-items:center;overflow:hidden}
+.thumb img{max-width:100%;max-height:100%}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--muted)}
+.empty-state{padding:36px 16px;text-align:center;color:var(--soft)}
+.empty-state b{display:block;color:#344054;margin-bottom:4px}
+#recordsWrap{overflow-x:auto}
+.log-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed var(--line2);font-size:12px}
+.log-row:last-child{border-bottom:0}
+.log-path{font-size:11.5px;color:#344054}
+.flow-tip{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:10px 14px;margin-bottom:16px;box-shadow:var(--shadow);font-size:12px;color:var(--muted);flex-wrap:wrap}
+.flow-tip b{color:var(--text)}
+
+/* ---------- 弹窗 ---------- */
+.modal{position:fixed;inset:0;background:rgba(16,24,40,.45);display:none;place-items:center;z-index:50;padding:20px}
+.modal.show{display:grid}
+.modal-card{background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(16,24,40,.28);width:min(560px,100%);max-height:90vh;overflow:auto}
+.modal-hd{display:flex;align-items:center;gap:10px;padding:18px 20px;border-bottom:1px solid var(--line2)}
+.modal-hd h3{margin:0;font-size:14px}
+.modal-bd{padding:20px}
+.modal-ft{padding:14px 20px;border-top:1px solid var(--line2);display:flex;justify-content:flex-end;gap:10px}
+.ok-ico{width:34px;height:34px;border-radius:50%;background:var(--green-weak);color:var(--green);display:grid;place-items:center;font-weight:800}
+
+/* ---------- Toast ---------- */
+#toast{position:fixed;top:18px;left:50%;transform:translate(-50%,-12px);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+.toast{
+  background:#182230;color:#fff;border-radius:9px;padding:9px 14px;font-size:12.5px;
+  box-shadow:0 8px 24px rgba(16,24,40,.25);opacity:0;transition:opacity .2s, transform .2s;
+}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast.ok{background:#067647}
+.toast.err{background:#b42318}
+
+/* ---------- 工具 ---------- */
+.mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}
+.muted{color:var(--muted)}.soft{color:var(--soft)}
+.small{font-size:11.5px}
+.divider{height:1px;background:var(--line2);margin:14px 0}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ================= 侧边栏 ================= -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">签</div>
+      <div>
+        <div class="brand-sub">电子签名 · 原型</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="profile">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+        我的签名
+      </button>
+      <button class="nav-item" data-view="sign">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        通用签名
+      </button>
+      <button class="nav-item" data-view="records">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+        签名记录
+      </button>
+      <a class="nav-item" href="document.html" style="text-decoration:none">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg>
+        文档签署
+      </a>
+      <a class="nav-item" href="template.html" style="text-decoration:none">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3h18v18H3z"/><path d="M3 9h18M9 21V9"/></svg>
+        记录模板
+      </a>
+      <button class="nav-item" data-view="about">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+        设计说明
+      </button>
+    </nav>
+    <div class="side-foot">
+      纯前端模拟，不调用后端<br />
+      数据存于浏览器 localStorage
+    </div>
+  </aside>
+
+  <!-- ================= 主区域 ================= -->
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <div class="page-title" id="pageTitle">我的签名</div>
+        <div class="page-sub" id="pageSub">维护本人电子签名图，供业务签名时使用</div>
+      </div>
+      <div class="top-right">
+        <span class="env-badge" id="jsState">脚本未运行</span>
+        <span class="env-badge">模拟环境 · v3</span>
+        <div class="user-chip">
+          <div class="avatar">张</div>
+          <div class="user-meta">
+            <b>张三</b>
+            <span>EMP001 · 质量部</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="content">
+
+      <!-- ========== 我的签名 ========== -->
+      <section class="view active" id="view-profile">
+        <div class="flow-tip">
+          <b>演示流程</b>
+          <span>① 手写或上传并保存签名 → ② 到「通用签名」填内容、输密码提交 → ③ 在「签名记录」查看并验签</span>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-hd">
+              <h3>当前签名</h3>
+              <span class="spacer"></span>
+              <span class="badge off" id="profileStatus">未设置</span>
+            </div>
+            <div class="card-bd">
+              <div class="sig-frame" id="profilePreview">
+                <span class="empty">尚未设置签名</span>
+              </div>
+              <dl class="meta">
+                <dt>姓名</dt><dd>张三</dd>
+                <dt>工号</dt><dd>EMP001</dd>
+                <dt>部门 / 岗位</dt><dd>质量部 · 质量主管</dd>
+                <dt>更新时间</dt><dd id="profileUpdated">—</dd>
+              </dl>
+              <div class="row mt16">
+                <button class="btn" id="btnDownloadProfile" disabled>下载签名图</button>
+                <button class="btn danger-ghost" id="btnDisableProfile" disabled>停用</button>
+              </div>
+              <div class="note mt12">
+                签名图仅本人可维护；停用后不能用于签名，历史签名的快照图不受影响。
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hd">
+              <h3>采集签名</h3>
+              <span class="spacer"></span>
+              <div class="seg" id="captureTabs">
+                <button class="active" data-tab="pad">手写</button>
+                <button data-tab="upload">上传</button>
+              </div>
+            </div>
+            <div class="card-bd">
+              <!-- 手写 -->
+              <div id="capturePad">
+                <div class="pad-wrap">
+                  <canvas id="pad" width="1200" height="480"></canvas>
+                  <span class="pad-hint" id="padHint">请在此签名</span>
+                </div>
+                <div class="row between mt8">
+                  <span class="hint small muted">建议 600×240，透明背景，自动裁剪空白</span>
+                  <span class="row">
+                    <button class="btn sm" id="btnDemoPad">示例</button>
+                    <button class="btn sm" id="btnClearPad">清除</button>
+                  </span>
+                </div>
+              </div>
+              <!-- 上传 -->
+              <div id="captureUpload" hidden>
+                <label class="drop" id="dropZone">
+                  <input type="file" id="fileInput" accept="image/png,image/jpeg" hidden />
+                  <b>点击选择或拖拽图片</b>
+                  <span>PNG / JPEG，≤ 200KB，≤ 1000×400</span>
+                </label>
+                <div class="sig-frame sm mt12" id="uploadPreview">
+                  <span class="empty">未选择图片</span>
+                </div>
+              </div>
+
+              <div class="row mt16">
+                <button class="btn primary" id="btnSaveProfile">保存签名</button>
+                <span class="hint small soft">保存后可在「通用签名」中直接使用</span>
+              </div>
+              <div class="note mt12" id="saveResult" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 通用签名 ========== -->
+      <section class="view" id="view-sign">
+        <div class="grid-sign">
+          <div class="card">
+            <div class="card-hd">
+              <h3>签名信息</h3>
+              <span class="spacer"></span>
+              <span class="badge">LOCAL · 本地签名</span>
+            </div>
+            <div class="card-bd">
+              <div class="field">
+                <label for="signMeaning">签名含义</label>
+                <select id="signMeaning">
+                  <option value="CONFIRM">确认（CONFIRM）</option>
+                  <option value="APPROVE">批准（APPROVE）</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="signContent">签名内容（contentSnapshot）</label>
+                <textarea id="signContent" rows="7" spellcheck="false"></textarea>
+                <div class="row between">
+                  <span class="hint">内容摘要：<code id="hashPreview" class="mono">计算中…</code></span>
+                  <button class="btn sm ghost" id="btnRecalcHash">重算</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>签名图来源</label>
+                <div class="seg" id="sigSource">
+                  <button class="active" data-src="stored">使用已存签名</button>
+                  <button data-src="draw">现场手写</button>
+                  <button data-src="upload">上传图片</button>
+                </div>
+
+                <!-- 已存 -->
+                <div id="paneStored">
+                  <div class="sig-frame sm" id="storedPreview">
+                    <span class="empty">尚未设置签名，请先到「我的签名」采集</span>
+                  </div>
+                </div>
+                <!-- 现场手写 -->
+                <div id="paneDraw" hidden>
+                  <div class="pad-wrap">
+                    <canvas id="pad2" width="1200" height="480"></canvas>
+                    <span class="pad-hint" id="padHint2">请在此签名</span>
+                  </div>
+                  <div class="row between mt8">
+                    <span class="hint small muted">签名只保留本次笔迹</span>
+                    <button class="btn sm" id="btnClearPad2">清除</button>
+                  </div>
+                </div>
+                <!-- 上传 -->
+                <div id="paneUpload" hidden>
+                  <label class="drop" id="signDrop">
+                    <input type="file" id="signFile" accept="image/png,image/jpeg" hidden />
+                    <b>点击选择或拖拽图片</b>
+                    <span>PNG / JPEG，≤ 200KB</span>
+                  </label>
+                  <div class="sig-frame sm mt12" id="signUploadPreview">
+                    <span class="empty">未选择图片</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="signPassword">登录密码（二次确认）</label>
+                <input type="password" id="signPassword" placeholder="请输入登录密码" autocomplete="off" />
+                <span class="hint">演示密码：123456；连续错 5 次锁定 30 分钟</span>
+              </div>
+
+              <div class="row">
+                <button class="btn primary lg" id="btnSign">提交签名</button>
+                <span class="hint small soft" id="lockTip"></span>
+              </div>
+            </div>
+          </div>
+
+          <aside class="card">
+            <div class="card-hd"><h3>签名声明</h3></div>
+            <div class="card-bd">
+              <div class="person">
+                <div class="avatar">张</div>
+                <div>
+                  <b>张三</b>
+                  <span>EMP001 · 质量部 · 质量主管</span>
+                </div>
+              </div>
+              <div class="quote">
+                本人确认已阅读并核对上述记录内容，确认其真实、准确、完整。本人以电子签名方式签署，该签名与手写签名具有同等效力。
+              </div>
+              <div class="divider"></div>
+              <dl class="kv">
+                <dt>签名主体</dt><dd>人员档案 personnel_file</dd>
+                <dt>操作账号</dt><dd>user（当前登录）</dd>
+                <dt>签名方式</dt><dd>账号 + 密码 + 签名图</dd>
+                <dt>签名时间</dt><dd>服务端时间（模拟）</dd>
+                <dt>防篡改</dt><dd>content_hash（SHA-256）</dd>
+              </dl>
+              <div class="note mt12">
+                提交后后端应写入 <code>sys_esign_record</code>，保存签名图快照、内容快照与摘要；本页仅做交互模拟。
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <div class="card mt16">
+          <div class="card-hd">
+            <h3>接口调用日志（模拟）</h3>
+            <span class="spacer"></span>
+            <span class="soft small">仅前端模拟，不发起真实请求</span>
+          </div>
+          <div class="card-bd" id="apiLog"><div class="soft small">暂无调用</div></div>
+        </div>
+      </section>
+
+      <!-- ========== 签名记录 ========== -->
+      <section class="view" id="view-records">
+        <div class="card">
+          <div class="card-hd">
+            <h3>签名记录</h3>
+            <span class="spacer"></span>
+            <button class="btn sm" id="btnClearRecords">清空演示数据</button>
+          </div>
+          <div class="card-bd" style="padding:0">
+            <div id="recordsWrap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 设计说明 ========== -->
+      <section class="view" id="view-about">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-hd"><h3>本原型覆盖的流程</h3></div>
+            <div class="card-bd">
+              <ol class="muted" style="padding-left:18px;margin:0;line-height:2">
+                <li>「我的签名」：手写 / 上传签名图 → 预览 → 保存 / 停用 / 下载。</li>
+                <li>「通用签名」：填写内容快照 → 选含义 → 选签名图（已存 / 手写 / 上传）→ 输入密码 → 提交。</li>
+                <li>签名成功：展示签名编号、签名人、时间、摘要，并写入本地签名记录。</li>
+                <li>「签名记录」：查看历史签名、重新计算摘要验签；点「篡改」可演示签名后内容被改的检测效果。</li>
+              </ol>
+              <div class="note mt12">
+                本页为纯静态原型：所有数据存于 localStorage，刷新不丢失；不调用任何后端接口。
+                右上角显示「脚本就绪」表示脚本已运行；若显示「脚本未运行」，请用浏览器直接打开本文件（不要放在不支持脚本的预览容器里）。
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-hd"><h3>与正式接口的对应关系</h3></div>
+            <div class="card-bd" style="padding:0">
+              <table>
+                <thead><tr><th>页面动作</th><th>正式接口</th></tr></thead>
+                <tbody>
+                  <tr><td>保存本人签名图</td><td class="mono">POST /api/esign/profile/image</td></tr>
+                  <tr><td>读取本人签名图</td><td class="mono">GET /api/esign/profile/image</td></tr>
+                  <tr><td>提交签名</td><td class="mono">POST /api/esign/sign</td></tr>
+                  <tr><td>读取签名记录</td><td class="mono">GET /api/esign/records</td></tr>
+                  <tr><td>读取签名快照图</td><td class="mono">GET /api/esign/records/{id}/image</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<!-- ================= 成功弹窗 ================= -->
+<div class="modal" id="resultModal">
+  <div class="modal-card">
+    <div class="modal-hd">
+      <div class="ok-ico">✓</div>
+      <h3 id="resultTitle">签名成功</h3>
+      <span class="spacer" style="margin-left:auto">
+        <button class="btn ghost sm" id="btnCloseModal">关闭</button>
+      </span>
+    </div>
+    <div class="modal-bd">
+      <div class="sig-frame sm" id="resultImage"></div>
+      <dl class="kv mt16" id="resultMeta"></dl>
+    </div>
+    <div class="modal-ft">
+      <button class="btn" id="btnAgain">再签一次</button>
+      <button class="btn primary" id="btnGoRecords">查看签名记录</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* =========================================================
+ * 电子签名原型脚本
+ * 说明：纯前端模拟，不调用后端；数据保存在 localStorage。
+ * 结构：工具 → 存储 → 签名档案 → 通用签名 → 签名记录 → 导航
+ * ========================================================= */
+(function () {
+  'use strict';
+
+  /* ---------------- 常量与状态 ---------------- */
+  var STORE_PROFILE = 'esign.profile';      // 本人签名档案
+  var STORE_RECORDS = 'esign.records';      // 签名记录
+  var STORE_LOCK = 'esign.lock';            // 密码锁定状态
+  var DEMO_PASSWORD = '123456';             // 演示密码
+  var MAX_BYTES = 200 * 1024;               // 签名图上限 200KB
+  var MAX_W = 1000, MAX_H = 400;            // 签名图尺寸上限
+  var HASH_REAL = !!(window.crypto && window.crypto.subtle);
+
+  /* localStorage 兜底：file:// 或被禁用时退化为内存存储，保证流程可走通 */
+  var memoryStore = {};
+  var storageBlocked = false;
+  function storeGet(key) {
+    try { return localStorage.getItem(key); }
+    catch (e) { storageBlocked = true; return Object.prototype.hasOwnProperty.call(memoryStore, key) ? memoryStore[key] : null; }
+  }
+  function storeSet(key, value) {
+    try { localStorage.setItem(key, value); }
+    catch (e) { storageBlocked = true; memoryStore[key] = value; }
+  }
+  function storeRemove(key) {
+    try { localStorage.removeItem(key); }
+    catch (e) { storageBlocked = true; delete memoryStore[key]; }
+  }
+
+  var profile = loadProfile();              // {image, enabled, updatedAt}
+  var records = loadRecords();              // [{...}]
+  var pad = null, pad2 = null;              // 两个手写板实例（注意与日期补零函数 padN 区分）
+  var uploadImage = null;                   // 本人签名（上传）
+  var signUploadImage = null;               // 本次签名（上传）
+  var signSource = 'stored';                // stored | draw | upload
+  var lastResult = null;                    // 最近一次签名结果
+
+  /* ---------------- 工具函数 ---------------- */
+  function $(id) { return document.getElementById(id); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function padN(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtTime(d) {
+    return d.getFullYear() + '-' + padN(d.getMonth() + 1) + '-' + padN(d.getDate()) + ' ' +
+      padN(d.getHours()) + ':' + padN(d.getMinutes()) + ':' + padN(d.getSeconds());
+  }
+  function todayStamp() {
+    var d = new Date();
+    return '' + d.getFullYear() + padN(d.getMonth() + 1) + padN(d.getDate());
+  }
+  function toast(msg, type) {
+    var box = $('toast');
+    var el = document.createElement('div');
+    el.className = 'toast ' + (type || '');
+    el.textContent = msg;
+    box.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('show'); });
+    setTimeout(function () {
+      el.classList.remove('show');
+      setTimeout(function () { el.remove(); }, 220);
+    }, 2200);
+  }
+  function bytesOf(dataURL) {
+    var idx = dataURL.indexOf(',');
+    var b64 = idx >= 0 ? dataURL.slice(idx + 1) : dataURL;
+    return Math.floor(b64.length * 3 / 4);
+  }
+  /** 计算摘要：优先 WebCrypto，不可用时退化为模拟摘要 */
+  function digest(text) {
+    if (HASH_REAL && typeof TextEncoder !== 'undefined') {
+      return window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+        .then(function (buf) {
+          return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+            return ('0' + b.toString(16)).slice(-2);
+          }).join('');
+        })
+        .catch(function () { return fallbackDigest(text); });
+    }
+    return Promise.resolve(fallbackDigest(text));
+  }
+  /** 退化摘要（非安全上下文/浏览器不支持时使用），仅用于原型演示 */
+  function fallbackDigest(text) {
+    var h1 = 0x811c9dc5, h2 = 0x01000193, i, c;
+    for (i = 0; i < text.length; i++) {
+      c = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+      h2 = (h2 + Math.imul(c, 31)) >>> 0;
+    }
+    var seed = ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
+    return (seed + seed + seed + seed).slice(0, 64);
+  }
+  function shortHash(h) { return h ? h.slice(0, 16) + '…' : '—'; }
+
+  /* ---------------- 本地存储 ---------------- */
+  function loadProfile() {
+    try {
+      var raw = storeGet(STORE_PROFILE);
+      if (!raw) return null;
+      var p = JSON.parse(raw);
+      return p && p.image ? p : null;
+    } catch (e) { return null; }
+  }
+  function saveProfile(p) {
+    profile = p;
+    if (p) storeSet(STORE_PROFILE, JSON.stringify(p));
+    else storeRemove(STORE_PROFILE);
+  }
+  function loadRecords() {
+    try {
+      var raw = storeGet(STORE_RECORDS);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function saveRecords(arr) {
+    records = arr.slice(0, 30);
+    storeSet(STORE_RECORDS, JSON.stringify(records));
+  }
+  function getLock() {
+    try { return JSON.parse(storeGet(STORE_LOCK)) || { fails: 0, until: 0 }; }
+    catch (e) { return { fails: 0, until: 0 }; }
+  }
+  function setLock(v) { storeSet(STORE_LOCK, JSON.stringify(v)); }
+  function lockRemainMs() { return Math.max(0, (getLock().until || 0) - Date.now()); }
+  function lockText() {
+    var ms = lockRemainMs();
+    if (!ms) return '';
+    var min = Math.ceil(ms / 60000);
+    return '密码已锁定，请约 ' + min + ' 分钟后重试';
+  }
+
+  /* ---------------- 手写板 ---------------- */
+  function attachPad(canvas, hintEl) {
+    var ctx = canvas.getContext('2d');
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#101828';
+    var drawing = false, dirty = false, last = null;
+
+    function pos(e) {
+      var r = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - r.left) * canvas.width / r.width,
+        y: (e.clientY - r.top) * canvas.height / r.height
+      };
+    }
+    function dot(p) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#101828';
+      ctx.fill();
+    }
+    canvas.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      drawing = true;
+      last = pos(e);
+      dot(last);
+      dirty = true;
+      if (hintEl) hintEl.classList.add('hide');
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!drawing) return;
+      var p = pos(e);
+      ctx.beginPath();
+      ctx.moveTo(last.x, last.y);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      last = p;
+    });
+    ['pointerup', 'pointercancel'].forEach(function (ev) {
+      canvas.addEventListener(ev, function () { drawing = false; });
+    });
+
+    return {
+      clear: function () {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        dirty = false;
+        if (hintEl) hintEl.classList.remove('hide');
+      },
+      isDirty: function () { return dirty; },
+      /** 生成一个示例签名，方便没有手写设备时演示 */
+      fillDemo: function () {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.translate(canvas.width * 0.16, canvas.height * 0.66);
+        ctx.rotate(-0.04);
+        ctx.font = '170px "KaiTi","STKaiti","Songti SC",serif';
+        ctx.fillStyle = '#101828';
+        ctx.fillText('张三', 0, 0);
+        ctx.restore();
+        dirty = true;
+        if (hintEl) hintEl.classList.add('hide');
+      },
+      dataURL: function () { return dirty ? trimCanvas(canvas) : null; }
+    };
+  }
+
+  /** 裁剪透明边距，并限制最大尺寸，返回 PNG dataURL */
+  function trimCanvas(canvas) {
+    var w = canvas.width, h = canvas.height;
+    var data = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+    var minX = w, minY = h, maxX = -1, maxY = -1, x, y, a;
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        a = data[(y * w + x) * 4 + 3];
+        if (a > 10) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return null;
+    var padPx = 10;
+    var sw = maxX - minX + 1, sh = maxY - minY + 1;
+    var out = document.createElement('canvas');
+    out.width = sw + padPx * 2;
+    out.height = sh + padPx * 2;
+    out.getContext('2d').drawImage(canvas, minX, minY, sw, sh, padPx, padPx, sw, sh);
+    return scaleCanvas(out);
+  }
+
+  /** 等比缩放到 1000×400 以内，返回 PNG dataURL */
+  function scaleCanvas(canvas) {
+    var scale = Math.min(1, MAX_W / canvas.width, MAX_H / canvas.height);
+    if (scale >= 1) return canvas.toDataURL('image/png');
+    var c2 = document.createElement('canvas');
+    c2.width = Math.max(1, Math.round(canvas.width * scale));
+    c2.height = Math.max(1, Math.round(canvas.height * scale));
+    var ctx = c2.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(canvas, 0, 0, c2.width, c2.height);
+    return c2.toDataURL('image/png');
+  }
+
+  /* ---------------- 图片读取与校验 ---------------- */
+  function readFileAsImage(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) return reject(new Error('未选择文件'));
+      if (!/^image\/(png|jpeg)$/.test(file.type)) return reject(new Error('仅支持 PNG / JPEG'));
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('图片读取失败')); };
+      img.src = url;
+    });
+  }
+
+  function normalizeImage(img) {
+    var w = img.naturalWidth, h = img.naturalHeight;
+    var scale = Math.min(1, MAX_W / w, MAX_H / h);
+    var dataURL = '';
+    // 逐步缩小，直到 PNG 体积满足 200KB 限制，避免"上传后保存不了"
+    for (var i = 0; i < 12; i++) {
+      var cw = Math.max(1, Math.round(w * scale));
+      var ch = Math.max(1, Math.round(h * scale));
+      var c = document.createElement('canvas');
+      c.width = cw;
+      c.height = ch;
+      var ctx = c.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, cw, ch);
+      dataURL = c.toDataURL('image/png');
+      if (bytesOf(dataURL) <= MAX_BYTES) return dataURL;
+      scale *= 0.8;
+    }
+    throw new Error('签名图压缩后仍超过 200KB，请换一张更简单的图片');
+  }
+
+  /* ---------------- 模拟后端请求 ---------------- */
+  var apiLogs = [];
+
+  /** 记录一次模拟接口调用，最多保留 8 条 */
+  function logApi(method, path, ok, ms, note) {
+    apiLogs.unshift({ time: fmtTime(new Date()), method: method, path: path, ok: ok, ms: ms, note: note || '' });
+    apiLogs = apiLogs.slice(0, 8);
+    renderApiLog();
+  }
+
+  function renderApiLog() {
+    var el = $('apiLog');
+    if (!el) return;
+    if (!apiLogs.length) { el.innerHTML = '<div class="soft small">暂无调用</div>'; return; }
+    el.innerHTML = apiLogs.map(function (l) {
+      return '<div class="log-row">' +
+        '<span class="badge ' + (l.ok ? 'ok' : 'err') + '">' + (l.ok ? '200' : '500') + '</span>' +
+        '<code class="log-path">' + esc(l.method + ' ' + l.path) + '</code>' +
+        '<span class="soft small">' + l.ms + 'ms</span>' +
+        '<span class="soft small" style="margin-left:auto">' + esc(l.note) + '</span>' +
+        '<span class="soft small">' + esc(l.time) + '</span>' +
+      '</div>';
+    }).join('');
+  }
+
+  /** 用延时 + 日志模拟一次接口调用，便于完整走通流程 */
+  function mockRequest(label, fn, ms, note) {
+    var parts = String(label).split(' ');
+    var method = parts[0] || 'GET';
+    var path = parts.slice(1).join(' ') || label;
+    var started = Date.now();
+    return new Promise(function (resolve, reject) {
+      setTimeout(function () {
+        try {
+          var result = fn();
+          if (window.console) console.log('[mock] →', label, result);
+          logApi(method, path, true, Date.now() - started, note || '');
+          resolve(result);
+        } catch (err) {
+          if (window.console) console.warn('[mock] ✕', label, err && err.message);
+          logApi(method, path, false, Date.now() - started, (err && err.message) || '');
+          reject(err);
+        }
+      }, ms == null ? 320 : ms);
+    });
+  }
+
+  /* ---------------- 签名档案 ---------------- */
+  function renderProfile() {
+    var img = $('profilePreview');
+    var status = $('profileStatus');
+    var has = !!(profile && profile.image);
+
+    if (has) {
+      img.innerHTML = '<img alt="本人签名" src="' + profile.image + '" />';
+      status.className = 'badge ' + (profile.enabled ? 'ok' : 'off');
+      status.textContent = profile.enabled ? '已启用' : '已停用';
+      $('profileUpdated').textContent = profile.updatedAt || '—';
+    } else {
+      img.innerHTML = '<span class="empty">尚未设置签名</span>';
+      status.className = 'badge off';
+      status.textContent = '未设置';
+      $('profileUpdated').textContent = '—';
+    }
+    $('btnDownloadProfile').disabled = !has;
+    $('btnDisableProfile').disabled = !has || !profile.enabled;
+
+    // 通用签名页的已存签名预览
+    var stored = $('storedPreview');
+    if (has && profile.enabled) {
+      stored.innerHTML = '<img alt="已存签名" src="' + profile.image + '" />';
+    } else {
+      stored.innerHTML = '<span class="empty">' +
+        (has ? '签名已停用，请到「我的签名」启用' : '尚未设置签名，请先到「我的签名」采集') +
+        '</span>';
+    }
+  }
+
+  function imageSize(dataURL) {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () { resolve(img.naturalWidth + '×' + img.naturalHeight); };
+      img.onerror = function () { resolve('—'); };
+      img.src = dataURL;
+    });
+  }
+
+  function showSaveResult(dataURL, bytes) {
+    var el = $('saveResult');
+    el.hidden = false;
+    el.innerHTML = '已保存（模拟 <code>POST /api/esign/profile/image</code>）· ' +
+      '<b>' + (bytes / 1024).toFixed(1) + ' KB</b> · <span id="saveDims">—</span> · ' + fmtTime(new Date()) +
+      '<div class="mt8"><button class="btn sm primary" data-go-sign>去通用签名 →</button></div>';
+    imageSize(dataURL).then(function (dims) {
+      var d = $('saveDims');
+      if (d) d.textContent = dims;
+    });
+  }
+
+  function saveProfileImage(dataURL) {
+    if (!dataURL) { toast('请先手写或选择签名图片', 'err'); return Promise.resolve(false); }
+    var btn = $('btnSaveProfile');
+    var ok = true;
+    btn.disabled = true;
+    btn.textContent = '保存中…';
+    return mockRequest('POST /api/esign/profile/image', function () {
+      var bytes = bytesOf(dataURL);
+      saveProfile({ image: dataURL, enabled: true, updatedAt: fmtTime(new Date()) });
+      return { bytes: bytes };
+    }, 420, (bytesOf(dataURL) / 1024).toFixed(1) + ' KB').then(function (r) {
+      renderProfile();
+      showSaveResult(dataURL, r.bytes);
+      toast('签名已保存', 'ok');
+    }).catch(function (err) {
+      ok = false;
+      toast('保存失败：' + ((err && err.message) || '未知错误'), 'err');
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = '保存签名';
+      return ok;
+    });
+  }
+
+  /* ---------------- 通用签名 ---------------- */
+  function currentSnapshotText() {
+    return $('signContent').value.trim();
+  }
+
+  /** 规范化 JSON（键顺序保持原样，仅压缩空白） */
+  function canonical(text) {
+    try { return JSON.stringify(JSON.parse(text)); }
+    catch (e) { return text.replace(/\s+/g, ' ').trim(); }
+  }
+
+  var hashTimer = null;
+  function refreshHash() {
+    var text = currentSnapshotText();
+    if (!text) { $('hashPreview').textContent = '—'; return; }
+    var isJson = true;
+    try { JSON.parse(text); } catch (e) { isJson = false; }
+    clearTimeout(hashTimer);
+    hashTimer = setTimeout(function () {
+      digest(canonical(text)).then(function (h) {
+        $('hashPreview').textContent = shortHash(h) +
+          (isJson ? '' : '（非 JSON，按文本计算）') +
+          (HASH_REAL ? '' : '（模拟）');
+      });
+    }, 200);
+  }
+
+  function setSignSource(src) {
+    signSource = src;
+    $$('#sigSource button').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-src') === src);
+    });
+    $('paneStored').hidden = src !== 'stored';
+    $('paneDraw').hidden = src !== 'draw';
+    $('paneUpload').hidden = src !== 'upload';
+  }
+
+  function pickSignImage() {
+    if (signSource === 'stored') {
+      if (!profile || !profile.image) throw new Error('尚未设置本人签名，请先到「我的签名」采集');
+      if (!profile.enabled) throw new Error('本人签名已停用，请先启用');
+      return profile.image;
+    }
+    if (signSource === 'draw') {
+      if (!pad2.isDirty()) throw new Error('请先在签名区手写签名');
+      return pad2.dataURL();
+    }
+    if (!signUploadImage) throw new Error('请先选择签名图片');
+    return signUploadImage;
+  }
+
+  function meaningLabel(code) {
+    return code === 'APPROVE' ? '批准' : '确认';
+  }
+
+  function submitSign() {
+    var remain = lockRemainMs();
+    if (remain > 0) { toast(lockText(), 'err'); return; }
+
+    var snapshot = currentSnapshotText();
+    if (!snapshot) { toast('请填写签名内容', 'err'); return; }
+
+    var pwd = $('signPassword').value;
+    if (!pwd) { toast('请输入登录密码', 'err'); return; }
+
+    if (pwd !== DEMO_PASSWORD) {
+      var lock = getLock();
+      lock.fails = (lock.fails || 0) + 1;
+      var left = 5 - lock.fails;
+      if (lock.fails >= 5) {
+        lock.until = Date.now() + 30 * 60 * 1000;
+        lock.fails = 0;
+        setLock(lock);
+        toast('密码错误次数过多，已锁定 30 分钟', 'err');
+      } else {
+        setLock(lock);
+        toast('密码错误，还可尝试 ' + left + ' 次', 'err');
+      }
+      $('signPassword').value = '';
+      $('signPassword').focus();
+      return;
+    }
+
+    var image;
+    try { image = pickSignImage(); }
+    catch (err) { toast(err.message, 'err'); return; }
+
+    var btn = $('btnSign');
+    btn.disabled = true;
+    btn.textContent = '签名提交中…';
+
+    var canonicalText = canonical(snapshot);
+    digest(canonicalText).then(function (hash) {
+      return mockRequest('POST /api/esign/sign', function () {
+        var seq = records.filter(function (x) { return x.day === todayStamp(); }).length + 1;
+        var rec = {
+          id: 'r' + Date.now(),
+          day: todayStamp(),
+          signNo: 'ES-' + todayStamp() + '-' + ('000' + seq).slice(-4),
+          meaning: $('signMeaning').value,
+          meaningLabel: meaningLabel($('signMeaning').value),
+          signerName: '张三',
+          employeeNo: 'EMP001',
+          department: '质量部',
+          image: image,
+          contentSnapshot: canonicalText,
+          contentHash: hash,
+          provider: 'LOCAL',
+          signStatus: 'SIGNED',
+          signedAt: fmtTime(new Date()),
+          verify: null
+        };
+        records.unshift(rec);
+        saveRecords(records);
+        setLock({ fails: 0, until: 0 });
+        return rec;
+      }, 650, 'bizType=GENERIC').then(function (rec) {
+        lastResult = rec;
+        showResult(rec);
+        resetSignForm();
+        renderRecords();
+      });
+    }).catch(function () {
+      toast('签名失败，请重试', 'err');
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = '提交签名';
+    });
+  }
+
+  function resetSignForm() {
+    $('signPassword').value = '';
+    pad2.clear();
+    signUploadImage = null;
+    $('signUploadPreview').innerHTML = '<span class="empty">未选择图片</span>';
+    $('signFile').value = '';
+    setSignSource('stored');
+  }
+
+  function showResult(rec) {
+    $('resultTitle').textContent = '签名成功';
+    $('resultImage').innerHTML = '<img alt="签名" src="' + rec.image + '" />';
+    $('resultMeta').innerHTML =
+      '<dt>签名编号</dt><dd class="mono">' + esc(rec.signNo) + '</dd>' +
+      '<dt>签名人</dt><dd>' + esc(rec.signerName) + ' · ' + esc(rec.employeeNo) + '</dd>' +
+      '<dt>签名含义</dt><dd>' + esc(rec.meaningLabel) + '（' + esc(rec.meaning) + '）</dd>' +
+      '<dt>签名时间</dt><dd>' + esc(rec.signedAt) + '</dd>' +
+      '<dt>内容摘要</dt><dd class="mono">' + esc(shortHash(rec.contentHash)) + '</dd>' +
+      '<dt>签名实现</dt><dd>LOCAL（本地签名，CA 入口预留）</dd>';
+    $('resultModal').classList.add('show');
+  }
+
+  function closeModal() { $('resultModal').classList.remove('show'); }
+
+  /* ---------------- 签名记录 ---------------- */
+  function renderRecords() {
+    var wrap = $('recordsWrap');
+    if (!records.length) {
+      wrap.innerHTML = '<div class="empty-state"><b>暂无签名记录</b>完成一次通用签名后会出现在这里</div>';
+      return;
+    }
+    var rows = records.map(function (r) {
+      var verifyBadge = '';
+      if (r.verify === 'VALID') verifyBadge = '<span class="badge ok">验签通过</span>';
+      else if (r.verify === 'TAMPERED') verifyBadge = '<span class="badge err">内容已变更</span>';
+      else verifyBadge = '<span class="badge off">未验签</span>';
+
+      return '<tr>' +
+        '<td><div class="thumb">' + (r.image ? '<img alt="签名" src="' + r.image + '" />' : '') + '</div></td>' +
+        '<td><div style="font-weight:600">' + esc(r.meaningLabel) + '</div><div class="mono">' + esc(r.signNo) + '</div></td>' +
+        '<td>' + esc(r.signerName) + '<div class="soft small">' + esc(r.employeeNo) + '</div></td>' +
+        '<td>' + esc(r.signedAt) + '</td>' +
+        '<td><div class="mono">' + esc(shortHash(r.contentHash)) + '</div>' + verifyBadge + '</td>' +
+        '<td class="row end">' +
+          '<button class="btn sm" data-verify="' + esc(r.id) + '">验签</button>' +
+          '<button class="btn sm ghost" data-view-snapshot="' + esc(r.id) + '">内容</button>' +
+          '<button class="btn sm ghost" data-tamper="' + esc(r.id) + '" title="演示用：修改签名内容后再验签">篡改</button>' +
+        '</td>' +
+      '</tr>';
+    }).join('');
+
+    wrap.innerHTML =
+      '<table><thead><tr>' +
+      '<th style="width:110px">签名图</th><th>含义 / 编号</th><th>签名人</th><th>签名时间</th><th>摘要 / 状态</th><th style="width:200px"></th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  /** 演示用：修改签名内容，用于展示验签能发现篡改 */
+  function tamperRecord(id) {
+    var rec = records.filter(function (r) { return r.id === id; })[0];
+    if (!rec) return;
+    if (!confirm('演示用：将修改该签名的内容快照，之后验签应显示「内容已变更」。继续？')) return;
+    try {
+      var obj = JSON.parse(rec.contentSnapshot);
+      obj.__tamper = '演示篡改 ' + fmtTime(new Date());
+      rec.contentSnapshot = JSON.stringify(obj);
+    } catch (e) {
+      rec.contentSnapshot += ' /* 演示篡改 */';
+    }
+    rec.verify = null;
+    saveRecords(records);
+    renderRecords();
+    toast('内容已修改，点击「验签」查看结果');
+  }
+
+  function verifyRecord(id) {
+    var rec = records.filter(function (r) { return r.id === id; })[0];
+    if (!rec) return;
+    digest(canonical(rec.contentSnapshot)).then(function (h) {
+      rec.verify = (h === rec.contentHash) ? 'VALID' : 'TAMPERED';
+      saveRecords(records);
+      renderRecords();
+      toast(rec.verify === 'VALID' ? '验签通过：内容未被修改' : '验签失败：内容与签名时不一致',
+        rec.verify === 'VALID' ? 'ok' : 'err');
+    });
+  }
+
+  function showSnapshot(id) {
+    var rec = records.filter(function (r) { return r.id === id; })[0];
+    if (!rec) return;
+    $('resultTitle').textContent = '签名内容快照';
+    $('resultImage').innerHTML = '<img alt="签名" src="' + rec.image + '" />';
+    $('resultMeta').innerHTML =
+      '<dt>签名编号</dt><dd class="mono">' + esc(rec.signNo) + '</dd>' +
+      '<dt>内容快照</dt><dd><pre class="mono" style="white-space:pre-wrap;margin:0;max-height:180px;overflow:auto">' +
+        esc(rec.contentSnapshot) + '</pre></dd>' +
+      '<dt>完整摘要</dt><dd class="mono" style="word-break:break-all">' + esc(rec.contentHash) + '</dd>';
+    $('resultModal').classList.add('show');
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  function bindProfile() {
+    pad = attachPad($('pad'), $('padHint'));
+
+    $$('#captureTabs button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        $$('#captureTabs button').forEach(function (x) { x.classList.remove('active'); });
+        b.classList.add('active');
+        var tab = b.getAttribute('data-tab');
+        $('capturePad').hidden = tab !== 'pad';
+        $('captureUpload').hidden = tab !== 'upload';
+      });
+    });
+
+    $('btnClearPad').addEventListener('click', function () { pad.clear(); });
+    $('btnDemoPad').addEventListener('click', function () { pad.fillDemo(); });
+    $('btnSaveProfile').addEventListener('click', function () {
+      var dataURL = null;
+      var fromUpload = !$('captureUpload').hidden;
+      if (!fromUpload) {
+        dataURL = pad.dataURL();
+        if (!dataURL) { toast('请先手写签名', 'err'); return; }
+      } else {
+        dataURL = uploadImage;
+        if (!dataURL) { toast('请先选择签名图片', 'err'); return; }
+      }
+      saveProfileImage(dataURL).then(function (ok) {
+        if (!ok) return;
+        if (!fromUpload) {
+          pad.clear();
+        } else {
+          uploadImage = null;
+          $('fileInput').value = '';
+          $('uploadPreview').innerHTML = '<span class="empty">未选择图片</span>';
+        }
+      }).catch(function (err) {
+        toast('保存失败：' + ((err && err.message) || '未知错误'), 'err');
+      });
+    });
+
+    $('btnDisableProfile').addEventListener('click', function () {
+      if (!profile) return;
+      saveProfile({ image: profile.image, enabled: false, updatedAt: fmtTime(new Date()) });
+      renderProfile();
+      toast('签名已停用', 'ok');
+    });
+
+    $('btnDownloadProfile').addEventListener('click', function () {
+      if (!profile) return;
+      var a = document.createElement('a');
+      a.href = profile.image;
+      a.download = 'signature-EMP001.png';
+      a.click();
+    });
+
+    // 保存成功后可直接跳到通用签名
+    $('saveResult').addEventListener('click', function (e) {
+      if (e.target.closest('[data-go-sign]')) switchView('sign');
+    });
+
+    // 上传：点击与拖拽
+    var drop = $('dropZone');
+    $('fileInput').addEventListener('change', function (e) {
+      handleProfileFile(e.target.files[0]);
+    });
+    ['dragenter', 'dragover'].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('drag'); });
+    });
+    ['dragleave', 'drop'].forEach(function (ev) {
+      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('drag'); });
+    });
+    drop.addEventListener('drop', function (e) {
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      handleProfileFile(f);
+    });
+  }
+
+  function handleProfileFile(file) {
+    readFileAsImage(file).then(function (img) {
+      var dataURL = normalizeImage(img);
+      uploadImage = dataURL;
+      $('uploadPreview').innerHTML = '<img alt="签名预览" src="' + dataURL + '" />';
+      toast('图片已就绪，点击「保存签名」生效', 'ok');
+    }).catch(function (err) { toast(err.message, 'err'); });
+  }
+
+  function bindSign() {
+    pad2 = attachPad($('pad2'), $('padHint2'));
+    $('btnClearPad2').addEventListener('click', function () { pad2.clear(); });
+
+    $$('#sigSource button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        setSignSource(b.getAttribute('data-src'));
+        if (b.getAttribute('data-src') === 'stored') renderProfile();
+      });
+    });
+
+    $('signContent').addEventListener('input', refreshHash);
+    $('btnRecalcHash').addEventListener('click', refreshHash);
+
+    $('signFile').addEventListener('change', function (e) {
+      var file = e.target.files[0];
+      readFileAsImage(file).then(function (img) {
+        var dataURL = normalizeImage(img);
+        signUploadImage = dataURL;
+        $('signUploadPreview').innerHTML = '<img alt="签名预览" src="' + dataURL + '" />';
+      }).catch(function (err) { toast(err.message, 'err'); });
+    });
+
+    $('btnSign').addEventListener('click', submitSign);
+    $('signPassword').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') submitSign();
+    });
+
+    $('btnCloseModal').addEventListener('click', closeModal);
+    $('btnAgain').addEventListener('click', closeModal);
+    $('btnGoRecords').addEventListener('click', function () {
+      closeModal();
+      switchView('records');
+    });
+    $('resultModal').addEventListener('click', function (e) {
+      if (e.target === $('resultModal')) closeModal();
+    });
+  }
+
+  function bindRecords() {
+    $('recordsWrap').addEventListener('click', function (e) {
+      var v = e.target.closest('[data-verify]');
+      if (v) { verifyRecord(v.getAttribute('data-verify')); return; }
+      var s = e.target.closest('[data-view-snapshot]');
+      if (s) { showSnapshot(s.getAttribute('data-view-snapshot')); return; }
+      var t = e.target.closest('[data-tamper]');
+      if (t) { tamperRecord(t.getAttribute('data-tamper')); }
+    });
+    $('btnClearRecords').addEventListener('click', function () {
+      if (!records.length) return;
+      if (!confirm('确定清空所有演示签名记录？')) return;
+      saveRecords([]);
+      renderRecords();
+      toast('已清空演示数据');
+    });
+  }
+
+  /* ---------------- 导航 ---------------- */
+  var VIEW_META = {
+    profile: { title: '我的签名', sub: '维护本人电子签名图，供业务签名时使用' },
+    sign: { title: '通用签名', sub: '提交签名图、签名含义与内容快照，生成签名记录' },
+    records: { title: '签名记录', sub: '查看历史签名并验签' },
+    about: { title: '设计说明', sub: '原型范围与正式接口对照' }
+  };
+
+  function switchView(name) {
+    $$('.nav-item').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-view') === name);
+    });
+    $$('.view').forEach(function (v) {
+      v.classList.toggle('active', v.id === 'view-' + name);
+    });
+    var m = VIEW_META[name] || VIEW_META.profile;
+    $('pageTitle').textContent = m.title;
+    $('pageSub').textContent = m.sub;
+    if (name === 'records') renderRecords();
+    if (name === 'sign') { renderProfile(); refreshHash(); updateLockTip(); }
+  }
+
+  function updateLockTip() {
+    var t = lockText();
+    $('lockTip').textContent = t;
+    if (!t) return;
+    setTimeout(updateLockTip, 30000);
+  }
+
+  /* ---------------- 初始化 ---------------- */
+  var inited = false;
+  function init() {
+    if (inited) return;
+    inited = true;
+
+    // 全局异常提示，避免"点了没反应"却看不到原因
+    window.addEventListener('error', function (e) {
+      try { toast('脚本异常：' + (e.message || '未知错误'), 'err'); } catch (x) { /* ignore */ }
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var msg = (e.reason && e.reason.message) || '未知错误';
+      try { toast('操作失败：' + msg, 'err'); } catch (x) { /* ignore */ }
+    });
+
+    var jsState = $('jsState');
+    if (jsState) { jsState.textContent = '初始化…'; }
+
+    bindProfile();
+    bindSign();
+    bindRecords();
+
+    $$('.nav-item[data-view]').forEach(function (b) {
+      b.addEventListener('click', function () { switchView(b.getAttribute('data-view')); });
+    });
+
+    // 默认签名内容
+    $('signContent').value = JSON.stringify({
+      docType: 'GENERIC',
+      docNo: 'TEST-20261127-001',
+      summary: '本人确认已核对本次记录内容，数据真实、完整。',
+      operator: '张三'
+    }, null, 2);
+
+    renderProfile();
+    renderRecords();
+    renderApiLog();
+    refreshHash();
+    updateLockTip();
+
+    if (!HASH_REAL) {
+      setTimeout(function () { toast('当前环境不支持 WebCrypto，摘要为模拟值', 'err'); }, 600);
+    }
+    if (storageBlocked) {
+      setTimeout(function () { toast('浏览器限制本地存储，本次数据仅保存在内存中', 'err'); }, 900);
+    }
+
+    if (jsState) {
+      jsState.textContent = '脚本就绪';
+      jsState.style.color = 'var(--green)';
+      jsState.style.background = 'var(--green-weak)';
+      jsState.style.borderColor = '#bfe8d1';
+    }
+  }
+
+  // 兼容脚本被动态注入、DOMContentLoaded 已触发的场景
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
