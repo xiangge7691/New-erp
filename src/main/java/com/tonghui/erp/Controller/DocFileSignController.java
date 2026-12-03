@@ -1,0 +1,63 @@
+package com.tonghui.erp.Controller;
+
+import com.tonghui.erp.Common.Dto.ApiResponse;
+import com.tonghui.erp.Service.DocxSignService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * docx 文件签署接口
+ * <p>
+ * 运行签署页使用：在 docx 占位符处插入签名图片，并写入签名事件。
+ * </p>
+ */
+@RestController
+@RequestMapping("/api/doc/files")
+public class DocFileSignController extends BaseController {
+
+    /**
+     * docx 签署服务
+     */
+    @Autowired
+    private DocxSignService docxSignService;
+
+    /**
+     * 在 docx 指定签名位插入签名图片
+     *
+     * 示例请求：
+     * POST /api/doc/files/883/sign
+     * {
+     *   "slot": "SIGN_R1_1",
+     *   "password": "root",
+     *   "signerPersonnelId": 12
+     * }
+     *
+     * @param fileId docx 文件ID
+     * @param body   签署参数
+     * @return 签名流水号
+     */
+    @PostMapping("/{fileId}/sign")
+    public ApiResponse<Map<String, Object>> sign(@PathVariable Long fileId,
+                                                 @RequestBody Map<String, Object> body) {
+        try {
+            String slot = body.get("slot") == null ? null : String.valueOf(body.get("slot"));
+            String password = body.get("password") == null ? null : String.valueOf(body.get("password"));
+            Long signerId = body.get("signerPersonnelId") == null
+                    ? null : Long.valueOf(String.valueOf(body.get("signerPersonnelId")));
+            String signNo = docxSignService.signFile(fileId, slot, password, signerId);
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("signNo", signNo);
+            data.put("fileId", fileId);
+            return success(data, "签署成功");
+        } catch (Exception ex) {
+            return exception(ex, "docx 签署");
+        }
+    }
+}
