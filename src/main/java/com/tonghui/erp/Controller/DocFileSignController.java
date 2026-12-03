@@ -6,6 +6,7 @@ import com.tonghui.erp.Data.mapper.EsignRecordMapper;
 import com.tonghui.erp.Service.DocxSignService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -69,6 +70,29 @@ public class DocFileSignController extends BaseController {
             return success(data, "查询成功");
         } catch (Exception ex) {
             return exception(ex, "查询 docx 签署记录");
+        }
+    }
+
+    /**
+     * 删除 docx 某个签名位的签署记录
+     *
+     * 示例请求：
+     * DELETE /api/doc/files/883/signatures/SIGN_R1_1
+     *
+     * @param fileId docx 文件ID
+     * @param slot   签名位
+     * @return 空
+     */
+    @DeleteMapping("/{fileId}/signatures/{slot}")
+    public ApiResponse<Void> deleteSignature(@PathVariable Long fileId, @PathVariable String slot) {
+        try {
+            esignRecordMapper.delete(new LambdaQueryWrapper<EsignRecord>()
+                    .eq(EsignRecord::getBizType, "DOC_FILE")
+                    .eq(EsignRecord::getBizId, fileId)
+                    .eq(EsignRecord::getSlotId, slot));
+            return success(null, "已删除签署记录");
+        } catch (Exception ex) {
+            return exception(ex, "删除 docx 签署记录");
         }
     }
 
