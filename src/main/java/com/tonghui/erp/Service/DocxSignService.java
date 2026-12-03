@@ -82,15 +82,15 @@ public class DocxSignService {
         }
         byte[] image = esignProfileService.readImage(profile);
         String contentType = esignProfileService.imageContentType(profile);
-        String placeholder = slot.startsWith("{{") ? slot : "{{" + slot + "}}";
+        String bookmark = slot.replace("{{", "").replace("}}", "");
 
         Path path = Path.of(info.getFilePath());
         boolean replaced;
         try (InputStream in = Files.newInputStream(path);
              XWPFDocument doc = new XWPFDocument(in)) {
-            replaced = replacePlaceholder(doc, placeholder, image, contentType);
+            replaced = replaceBookmark(doc, bookmark, image, contentType);
             if (!replaced) {
-                throw new IllegalArgumentException("文档中未找到签名占位符：" + placeholder);
+                throw new IllegalArgumentException("文档中未找到签名书签：" + bookmark);
             }
             try (OutputStream out = Files.newOutputStream(path)) {
                 doc.write(out);
@@ -119,31 +119,29 @@ public class DocxSignService {
         return signNo;
     }
 
-    private boolean replacePlaceholder(XWPFDocument doc, String placeholder, byte[] image, String contentType) {
-        boolean done = false;
+    /**
+     * 在书签所在段落插入签名图片
+     */
+    private boolean replaceBookmark(XWPFDocument doc, String bookmark, byte[] image, String contentType) {
         for (XWPFParagraph p : allParagraphs(doc)) {
-            if (!p.getText().contains(placeholder)) {
-                continue;
-            }
-            for (XWPFRun run : p.getRuns()) {
-                String text = run.text();
-                if (text == null || !text.contains(placeholder)) {
+            for (org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBookmark bm
+                    : p.getCTP().getBookmarkStartList()) {
+                if (!bookmark.equalsIgnoreCase(bm.getName())) {
                     continue;
                 }
-                run.setText(text.replace(placeholder, ""), 0);
+                XWPFRun run = p.createRun();
                 int type = contentType != null && contentType.toLowerCase().contains("jpeg")
                         ? Document.PICTURE_TYPE_JPEG : Document.PICTURE_TYPE_PNG;
                 try {
                     run.addPicture(new ByteArrayInputStream(image), type, "signature.png",
                             Units.toEMU(90), Units.toEMU(36));
-                    done = true;
                 } catch (Exception ex) {
                     throw new IllegalStateException("插入签名图片失败", ex);
                 }
-                break;
+                return true;
             }
         }
-        return done;
+        return false;
     }
 
     private List<XWPFParagraph> allParagraphs(XWPFDocument doc) {
