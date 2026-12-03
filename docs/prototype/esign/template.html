@@ -1,0 +1,2035 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Word 模板配置 · 电子签名演示</title>
+<style>
+:root{
+  --primary:#2f6fed; --primary-weak:#eaf1ff; --primary-dark:#1f5bd7;
+  --green:#079455; --green-weak:#e7f6ee;
+  --amber:#dc6803; --amber-weak:#fef4e6;
+  --red:#d92d20; --red-weak:#fdeceb;
+  --text:#182230; --muted:#667085; --soft:#98a2b3;
+  --line:#e4e7ec; --line2:#eef1f5; --bg:#f5f7fb; --card:#fff;
+  --radius:14px; --radius-sm:9px;
+  --shadow:0 1px 2px rgba(16,24,40,.04), 0 10px 28px rgba(16,24,40,.05);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+[hidden]{display:none!important}
+
+/* 布局 */
+.app{display:flex;min-height:100vh}
+.sidebar{position:fixed;inset:0 auto 0 0;width:222px;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:10}
+.brand{height:64px;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--line2)}
+.brand-mark{width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,#2f6fed,#6d9bff);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px}
+.brand-sub{font-size:11px;color:var(--soft)}
+.nav{padding:12px 10px;display:flex;flex-direction:column;gap:2px}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;padding:9px 12px;border-radius:9px;color:var(--muted);text-align:left;text-decoration:none;font-size:13px}
+.nav-item:hover{background:#f8fafc;color:var(--text)}
+.nav-item.active{background:var(--primary-weak);color:var(--primary-dark);font-weight:600}
+.side-foot{margin-top:auto;padding:14px 18px;border-top:1px solid var(--line2);font-size:11px;color:var(--soft);line-height:1.6}
+.main{margin-left:222px;flex:1;min-width:0}
+.topbar{height:64px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 26px;position:sticky;top:0;z-index:5}
+.page-title{font-size:15px;font-weight:700}
+.page-sub{font-size:12px;color:var(--soft)}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.env-badge{font-size:11px;color:var(--amber);background:var(--amber-weak);border:1px solid #f9dbaf;border-radius:999px;padding:3px 9px}
+.env-badge.ok{color:var(--green);background:var(--green-weak);border-color:#bfe8d1}
+.user-chip{display:flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;border:1px solid var(--line);border-radius:999px;background:#fff}
+.avatar{width:28px;height:28px;border-radius:50%;background:#e6efff;color:var(--primary-dark);display:grid;place-items:center;font-weight:700;font-size:12px}
+.user-meta b{display:block;font-size:12px;line-height:1.2}
+.user-meta span{display:block;font-size:10.5px;color:var(--soft);line-height:1.3}
+.content{padding:20px 26px 50px;max-width:1400px}
+
+/* 上传 */
+.upload-card{padding:46px 24px;text-align:center;border:1px dashed #c9d5e6;background:#fbfdff;border-radius:16px;transition:border-color .15s,background .15s;cursor:pointer}
+.upload-card.drag{border-color:var(--primary);background:#f4f9ff}
+.upload-card .ico{width:52px;height:52px;margin:0 auto 12px;border-radius:14px;background:var(--primary-weak);color:var(--primary-dark);display:grid;place-items:center;font-size:24px}
+.upload-card b{display:block;font-size:15px;margin-bottom:6px}
+.upload-card span{color:var(--muted);font-size:12px}
+.upload-card .hint{display:block;margin-top:10px;color:var(--soft);font-size:11.5px}
+.sample-row{display:flex;justify-content:center;gap:10px;margin-top:18px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 14px;font-size:12.5px;font-weight:600;color:#344054}
+.btn:hover{background:#f9fafb}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-dark)}
+.btn.sm{padding:5px 10px;font-size:11.5px;border-radius:8px}
+.btn.danger{color:var(--red);border-color:#f3c2bf}
+.btn.danger:hover{background:var(--red-weak)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+/* 页签 */
+.tabs{display:inline-flex;background:#fff;border:1px solid var(--line);border-radius:10px;padding:3px;margin-bottom:16px;box-shadow:var(--shadow)}
+.tabs button{border:0;background:transparent;border-radius:8px;padding:7px 16px;font-size:12.5px;color:var(--muted)}
+.tabs button.active{background:var(--primary-weak);color:var(--primary-dark);font-weight:600}
+
+/* 卡片 */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.card-hd{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line2)}
+.card-hd h3{margin:0;font-size:13.5px}
+.card-hd .spacer{margin-left:auto}
+.card-bd{padding:14px 16px}
+
+.grid-config{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+@media (max-width:1150px){.grid-config{grid-template-columns:1fr}}
+
+/* Word 预览 */
+.docx-wrap{background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:26px 30px;max-height:calc(100vh - 190px);overflow:auto}
+.docx-doc{font-size:10.5pt;line-height:1.35;color:#1d2939;background:#fff;margin:0 auto}
+.docx-doc p{margin:0 0 2px;min-height:0;padding:0}
+.docx-doc table{border-collapse:collapse;width:100%;margin:4px 0;table-layout:fixed}
+.docx-doc td{border:1px solid #444;padding:2px 4px;font-size:10.5pt;line-height:1.3;vertical-align:top;word-break:break-word}
+.docx-doc table,.docx-doc td{padding:2px 4px}
+.docx-doc .docx-caption{color:var(--muted)}
+.docx-doc h1{font-size:18pt;text-align:center;letter-spacing:2px;margin:4px 0 8px}
+.docx-doc h2{font-size:11pt;margin:8px 0 3px}
+.docx-doc .docx-empty{color:var(--soft);font-style:italic}
+
+/* 配置交互 */
+.docx-doc [data-el]{position:relative;cursor:pointer;transition:background .12s,outline .12s}
+.docx-doc [data-el]:hover{background:#f4f9ff;outline:1px dashed #9db8f7}
+.docx-doc.selecting, .docx-doc.selecting *{user-select:none;-webkit-user-select:none}
+.docx-doc .selected{background:#eaf2ff !important;outline:2px solid #2f6fed !important;outline-offset:0}
+.docx-doc .mark{
+  display:inline-flex;align-items:center;gap:4px;margin-left:6px;padding:1px 7px;border-radius:999px;
+  background:var(--amber-weak);border:1px solid #f9dbaf;color:#b54708;font-size:10.5px;white-space:nowrap;vertical-align:middle;
+}
+.docx-doc .mark.key{background:#eef2ff;border-color:#c7d2fe;color:#3730a3}
+.docx-doc .mark.value{background:#ecfdf3;border-color:#bbf7d0;color:#067647}
+.docx-doc .slot{
+  display:inline-flex;align-items:center;gap:4px;margin-left:6px;padding:2px 8px;border-radius:6px;
+  border:1px dashed var(--primary);background:var(--primary-weak);color:var(--primary-dark);font-size:11px;cursor:pointer;white-space:nowrap;vertical-align:middle;
+}
+.docx-doc .slot:hover{background:#dfeaff}
+.docx-doc .sig-inline{display:inline-flex;flex-direction:column;align-items:center;gap:1px;margin-left:6px;vertical-align:middle;padding:0 4px}
+.docx-doc .sig-inline img{height:38px;max-width:130px;object-fit:contain}
+.docx-doc .sig-inline .meta{font-size:9px;color:var(--muted);line-height:1.35;white-space:nowrap}
+.docx-doc .locked{background:#fbfcfd;outline:1px solid #bfe8d1;outline-offset:-1px}
+.docx-doc .lock-hint{outline:2px dashed #dc6803 !important;outline-offset:2px;background:#fffaf2}
+#docRun.lock-hint{outline:3px dashed #dc6803;outline-offset:6px}
+.docx-doc .lock-tag{display:inline-block;margin-left:6px;font-size:10px;color:var(--green);background:var(--green-weak);border:1px solid #bfe8d1;border-radius:999px;padding:0 7px}
+
+/* 配置面板 */
+.section-title{font-size:12px;font-weight:700;color:#344054;margin:0 0 8px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
+.field > label{font-size:12px;font-weight:600;color:#344054}
+.hint{font-size:11.5px;color:var(--soft)}
+input[type=text],select{width:100%;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff;outline:none;font-size:12px}
+input[type=text]:focus,select:focus{border-color:#9db8f7;box-shadow:0 0 0 3px rgba(47,111,237,.12)}
+.sel-box{background:#f8fafc;border:1px solid var(--line2);border-radius:9px;padding:9px 10px;font-size:11.5px;color:var(--muted);max-height:64px;overflow:hidden;line-height:1.5}
+.list{border:1px solid var(--line2);border-radius:9px;overflow:hidden;margin-bottom:10px}
+.list-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line2);font-size:11.5px}
+.list-item:last-child{border-bottom:0}
+.list-item b{font-size:11.5px;color:#344054;white-space:nowrap}
+.list-item .txt{color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.list-item .op{color:var(--red);cursor:pointer;border:0;background:transparent;font-size:11px}
+.list-item .lock-select{width:158px;padding:3px 5px;font-size:11px;border:1px solid var(--line);border-radius:6px;background:#fff;flex:none}
+.empty-line{color:var(--soft);font-size:11.5px;padding:8px 10px}
+
+/* 运行工具条 */
+.run-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border-radius:12px;background:#fff;border:1px solid var(--line);box-shadow:var(--shadow);position:sticky;top:64px;z-index:4}
+.run-bar .spacer{margin-left:auto}
+.pill{font-size:11px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);background:#f9fafb;color:var(--muted)}
+.pill.ok{color:var(--green);background:var(--green-weak);border-color:#bfe8d1}
+.pill.warn{color:var(--amber);background:var(--amber-weak);border-color:#f9dbaf}
+
+/* 弹窗 */
+.modal{position:fixed;inset:0;background:rgba(16,24,40,.45);display:none;place-items:center;z-index:50;padding:20px}
+.modal.show{display:grid}
+.modal-card{background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(16,24,40,.28);width:min(480px,100%);max-height:92vh;overflow:auto}
+.modal-hd{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line2)}
+.modal-hd h3{margin:0;font-size:14px}
+.modal-hd .close{margin-left:auto;border:0;background:transparent;font-size:18px;color:var(--soft)}
+.modal-bd{padding:18px 20px}
+.modal-ft{padding:14px 20px;border-top:1px solid var(--line2);display:flex;justify-content:flex-end;gap:10px}
+.sig-preview{border:1px dashed #cdd5e0;border-radius:10px;background:#fcfdff;min-height:88px;display:grid;place-items:center;padding:8px;margin-bottom:10px}
+.sig-preview img{max-width:100%;max-height:80px;object-fit:contain}
+.sig-preview .empty{color:var(--soft);font-size:12px;text-align:center;line-height:1.7}
+.alert{display:none;background:var(--red-weak);border:1px solid #f3c2bf;color:#912018;border-radius:9px;padding:8px 10px;font-size:12px;margin-bottom:10px}
+.alert.show{display:block}
+
+/* Toast */
+#toast{position:fixed;top:18px;left:50%;transform:translate(-50%,-12px);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+.toast{background:#182230;color:#fff;border-radius:9px;padding:9px 14px;font-size:12.5px;box-shadow:0 8px 24px rgba(16,24,40,.25);opacity:0;transition:opacity .2s,transform .2s}
+.toast.show{opacity:1;transform:translateY(0)}
+.toast.ok{background:#067647}
+.toast.err{background:#b42318}
+
+/* 打印 */
+@media print{
+  html,body{background:#fff;margin:0!important;padding:0!important}
+  .sidebar,.topbar,.tabs,.run-bar,#toast,.modal,.no-print{display:none!important}
+  .main{margin:0}
+  .content{padding:0;max-width:none}
+  #paneConfig .grid-config{display:block!important}
+  #paneConfig .grid-config > .card:last-child{display:none!important}
+  .docx-wrap{border:0;box-shadow:none;padding:0;max-height:none;overflow:visible}
+  .docx-doc{box-shadow:none!important}
+  .docx-doc .slot,.docx-doc .mark{display:none}
+}
+
+@media (max-width:900px){
+  .sidebar{position:static;width:100%;flex-direction:row;align-items:center}
+  .main{margin-left:0}
+  .app{flex-direction:column}
+  .nav{flex-direction:row;overflow:auto}
+  .side-foot{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">签</div>
+      <div><div class="brand-sub">电子签名 · 原型</div></div>
+    </div>
+    <nav class="nav">
+      <a class="nav-item" href="index.html">我的签名 / 通用签名</a>
+      <a class="nav-item" href="document.html">文档签署</a>
+      <span class="nav-item active">Word 模板配置</span>
+    </nav>
+    <div class="side-foot">纯前端解析 .docx<br />文件不会上传服务器</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <div class="page-title">Word 模板配置</div>
+        <div class="page-sub">拖入任意 .docx → 点击正文标记签名位与锁定范围 → 发布运行</div>
+      </div>
+      <div class="top-right">
+        <span class="env-badge" id="jsState">脚本未运行</span>
+        <span class="env-badge">模拟环境 · v13</span>
+        <div class="user-chip">
+          <div class="avatar">张</div>
+          <div class="user-meta"><b>张三</b><span>EMP001 · 质量部</span></div>
+        </div>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- 上传 -->
+      <section id="stepUpload">
+        <div class="upload-card" id="dropzone">
+          <div class="ico">⬆</div>
+          <b>拖入 Word 文档，或点击选择</b>
+          <span>支持 .docx，解析在当前浏览器完成，不会上传</span>
+          <span class="hint" id="uploadHint">建议使用 Word / WPS 保存的 .docx（旧版 .doc 请先另存为 .docx）</span>
+          <input type="file" id="fileInput" accept=".docx" hidden />
+        </div>
+        <div class="note" style="margin-top:14px;color:var(--muted);font-size:12px">
+          解析后<b>按住左键在正文中拖选一片</b>（支持跨段落、跨单元格矩形框选），把选中的一片创建为「锁定项」；Ctrl / Cmd + 点击可加选。
+        </div>
+      </section>
+
+      <!-- 配置 / 运行 -->
+      <section id="stepWork" hidden>
+        <div class="tabs">
+          <button class="active" data-tab="config">模板配置</button>
+          <button data-tab="run">运行签署</button>
+          <button class="btn sm" id="btnNewFile" style="margin-left:10px">重新选择文件</button>
+        </div>
+
+        <!-- 配置 -->
+        <section id="paneConfig">
+          <div class="grid-config">
+            <div class="docx-wrap"><div class="docx-doc" id="docPreview"></div></div>
+
+            <div class="card">
+              <div class="card-hd"><h3>模板配置</h3><span class="spacer"></span><span class="hint" id="fileMeta"></span></div>
+              <div class="card-bd">
+                <div class="field">
+                  <label>签名角色</label>
+                  <input type="text" id="role1Name" value="检查人" />
+                  <div style="height:6px"></div>
+                  <input type="text" id="role2Name" value="复核人" />
+                </div>
+
+                <div class="field">
+                  <label>当前选择 <span class="hint" id="selCount">0 个元素</span></label>
+                  <div class="sel-box" id="selBox">按住左键拖选一片（段落/单元格），Ctrl / Cmd + 点击可加选</div>
+                  <div style="display:flex;gap:8px;margin-top:8px">
+                    <select id="sigRole" style="flex:1">
+                      <option value="R1">检查人</option>
+                      <option value="R2">复核人</option>
+                    </select>
+                    <button class="btn primary sm" id="btnAddSig" disabled>设为签名位</button>
+                  </div>
+                  <div style="display:flex;gap:8px;margin-top:8px">
+                    <button class="btn sm" id="btnMakeLock" disabled>创建锁定项</button>
+                    <button class="btn sm" id="btnPickTable" disabled>选中所在表格</button>
+                    <button class="btn sm" id="btnClearSel" disabled>清空选择</button>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label>签名项（<span id="sigCount">0</span>）</label>
+                  <div class="list" id="sigList"><div class="empty-line">尚未标记签名位</div></div>
+                </div>
+
+                <div class="field">
+                  <label>锁定项（<span id="lockCount">0</span>）</label>
+                  <div class="list" id="lockList"><div class="empty-line">多选正文元素后可创建锁定区</div></div>
+                </div>
+
+                <div class="field">
+                  <label>字段键值对（<span id="fieldCount">0</span>）</label>
+                  <div class="hint" style="margin-bottom:6px">先点「标签单元格」（如 批号），再 Ctrl 点「值单元格」，共选 2 个元素。</div>
+                  <div class="sel-box" id="fieldSelHint" style="margin-bottom:8px">已选 0 个元素</div>
+                  <button class="btn sm" id="btnAddField" disabled>设为键值对</button>
+                  <div class="list" id="fieldList" style="margin-top:8px"><div class="empty-line">如：标签「批号」→ 值单元格</div></div>
+                </div>
+
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button class="btn primary" id="btnPublish">发布并去签署</button>
+                  <button class="btn" id="btnSaveWord">保存为 Word（含配置）</button>
+                  <button class="btn" id="btnClearCfg">清空标记</button>
+                </div>
+                <div class="hint" style="margin-top:8px">保存的 Word 内置配置；下次拖入该文件会自动识别签名位、锁定项与字段。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 运行 -->
+        <section id="paneRun" hidden>
+          <div class="run-bar">
+            <span class="pill" id="runStatus">未开始</span>
+            <span class="hint" id="runStat"></span>
+            <span class="hint" style="color:#b54708">打印：边距选“无”，关闭“页眉和页脚”</span>
+            <span class="spacer"></span>
+            <button class="btn sm" id="btnVerify">验签</button>
+            <button class="btn sm" id="btnPrint">打印 / PDF</button>
+            <button class="btn sm" id="btnResetRun">重置</button>
+          </div>
+          <div class="card no-print" id="fieldExtract" hidden style="margin-bottom:12px">
+            <div class="card-hd">
+              <h3>字段提取（键值对）</h3>
+              <span class="spacer"></span>
+              <button class="btn sm" id="btnCopyFields">复制 JSON</button>
+            </div>
+            <div class="card-bd" id="fieldExtractBody"></div>
+          </div>
+          <div class="docx-wrap"><div class="docx-doc" id="docRun" contenteditable="true"></div></div>
+        </section>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- 签名弹窗 -->
+<div class="modal" id="signModal">
+  <div class="modal-card">
+    <div class="modal-hd">
+      <h3 id="signModalTitle">电子签名</h3>
+      <button class="close" id="btnCloseSign">×</button>
+    </div>
+    <div class="modal-bd">
+      <div class="alert" id="signError"></div>
+      <div class="field">
+        <label>签名位</label>
+        <div class="hint" id="signSlotText" style="font-size:12px;color:#344054"></div>
+      </div>
+      <div class="field">
+        <label>签名图</label>
+        <div class="sig-preview" id="signPreview"><span class="empty">尚未设置签名</span></div>
+      </div>
+      <div class="field">
+        <label for="signerSelect">签署人</label>
+        <select id="signerSelect">
+          <option value="ZS">张三 · EMP001 · 质量部</option>
+          <option value="LS">李四 · EMP002 · 质量部</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="signPassword">登录密码</label>
+        <input type="password" id="signPassword" placeholder="演示密码 123456" style="width:100%;border:1px solid var(--line);border-radius:8px;padding:8px 10px" />
+      </div>
+    </div>
+    <div class="modal-ft">
+      <button class="btn" id="btnCancelSign">取消</button>
+      <button class="btn primary" id="btnConfirmSign">确认签署</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* =========================================================
+ * Word 模板配置 + 运行签署
+ * 1) 浏览器内解析 .docx（ZIP + document.xml）
+ * 2) 点击段落/单元格标记签名位，指定锁定范围
+ * 3) 运行页签署后按配置锁定
+ * ========================================================= */
+(function () {
+  'use strict';
+
+  var STORE_TPL = 'esign.word.tpl';
+  var STORE_RUN = 'esign.word.run';
+  var STORE_PROFILE = 'esign.profile';
+  var STORE_RECORDS = 'esign.records';
+  var DEMO_PASSWORD = '123456';
+
+  /** A4 纵向默认页面（twips） */
+  var DEFAULT_PAGE = {
+    w: 11906, h: 16838, orient: 'portrait',
+    margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 }
+  };
+  function twipToMm(t) { return t / 1440 * 25.4; }
+  function twipToPx(t) { return t / 1440 * 96; }
+
+  var mem = {};
+  var storageWarned = false;
+  function storeGet(k) { try { return localStorage.getItem(k); } catch (e) { return mem[k] || null; } }
+
+  /** 写入本地存储；成功返回 true。配额不足时先清理旧签名记录再重试一次 */
+  function storeSet(k, v) {
+    try {
+      localStorage.setItem(k, v);
+      return true;
+    } catch (e) {
+      try {
+        // 常见原因：签名图片 base64 撑满 5MB。先清掉共享签名记录再试
+        if (k !== STORE_RECORDS) {
+          localStorage.removeItem(STORE_RECORDS);
+          localStorage.setItem(k, v);
+          return true;
+        }
+      } catch (e2) { /* 仍然失败 */ }
+      mem[k] = v;
+      return false;
+    }
+  }
+
+  /** 存储失败只提示一次，避免每次输入都弹 */
+  function warnStorage() {
+    if (storageWarned) return;
+    storageWarned = true;
+    try {
+      toast('本地存储空间不足：本次修改只保存在内存，刷新后会丢失', 'err');
+    } catch (e) { /* ignore */ }
+  }
+
+  /** 探测本地存储是否可用 */
+  function storageAvailable() {
+    try {
+      var k = '__esign_probe__';
+      localStorage.setItem(k, '1');
+      localStorage.removeItem(k);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  var tpl = loadTpl();            // { fileName, html, roles, locks:[{id,name,els}], sigs:[{id,elId,role,lockId}] }
+  var state = loadRun();          // { docHtml, signed:{sigId:{...}} }
+  var selectedEls = [];
+  var pendingSig = null;
+  var lockHintEls = [];
+  var currentDocxBytes = null;   // 原始 docx，用于保存带配置的 Word
+  var currentDocHash = '';       // document.xml 摘要，用于判断文档是否被改过
+  var inited = false;
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function padN(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtTime(d) {
+    return d.getFullYear() + '-' + padN(d.getMonth() + 1) + '-' + padN(d.getDate()) + ' ' +
+      padN(d.getHours()) + ':' + padN(d.getMinutes()) + ':' + padN(d.getSeconds());
+  }
+  function todayStamp() {
+    var d = new Date();
+    return '' + d.getFullYear() + padN(d.getMonth() + 1) + padN(d.getDate());
+  }
+  function toast(msg, type) {
+    var box = $('toast');
+    var el = document.createElement('div');
+    el.className = 'toast ' + (type || '');
+    el.textContent = msg;
+    box.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('show'); });
+    setTimeout(function () { el.classList.remove('show'); setTimeout(function () { el.remove(); }, 220); }, 2200);
+  }
+  function digest(text) {
+    if (window.crypto && window.crypto.subtle && typeof TextEncoder !== 'undefined') {
+      return window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function (buf) {
+        return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+      }).catch(function () { return fallbackDigest(text); });
+    }
+    return Promise.resolve(fallbackDigest(text));
+  }
+  function fallbackDigest(text) {
+    var h1 = 0x811c9dc5, h2 = 0x01000193, i, c;
+    for (i = 0; i < text.length; i++) {
+      c = text.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+      h2 = (h2 + Math.imul(c, 31)) >>> 0;
+    }
+    var seed = ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
+    return (seed + seed + seed + seed).slice(0, 64);
+  }
+  function shortHash(h) { return h ? h.slice(0, 16) + '…' : '—'; }
+
+  /* ---------------- 存储 ---------------- */
+  function loadTpl() {
+    try {
+      var raw = storeGet(STORE_TPL);
+      var t = raw ? JSON.parse(raw) : null;
+      if (!t || !t.html) return null;
+      if (!t.locks) t.locks = [];
+      if (!t.page) t.page = JSON.parse(JSON.stringify(DEFAULT_PAGE));
+      if (!t.fields) t.fields = [];
+      t.fields.forEach(function (f, i) {
+        if (!f.id) f.id = 'f' + (i + 1);
+        if (!f.valueElId) f.valueElId = f.elId || '';
+        if (!f.keyElId) f.keyElId = '';
+        delete f.elId;
+      });
+      t.sigs = t.sigs || [];
+      // 兼容旧版 scope 字段
+      t.sigs.forEach(function (s) {
+        if (!s.lockId) {
+          s.lockId = s.scope === 'DOC' ? 'DOC' : s.scope === 'SELF' ? 'SELF' : 'AUTO';
+        }
+        delete s.scope;
+      });
+      return t;
+    } catch (e) { return null; }
+  }
+  function saveTpl() {
+    if (!tpl) { storeSet(STORE_TPL, 'null'); return; }
+    if (!storeSet(STORE_TPL, JSON.stringify(tpl))) warnStorage();
+  }
+  function loadRun() {
+    try {
+      var raw = storeGet(STORE_RUN);
+      var s = raw ? JSON.parse(raw) : null;
+      if (!s) return { docHtml: '', signed: {}, locked: false };
+      if (!s.signed) s.signed = {};
+      if (!s.docHtml) s.docHtml = '';
+      if (s.locked === undefined) s.locked = false;
+      return s;
+    } catch (e) { return { docHtml: '', signed: {}, locked: false }; }
+  }
+  function saveRun() { if (!storeSet(STORE_RUN, JSON.stringify(state))) warnStorage(); }
+
+  /* =========================================================
+   * 一、DOCX 解析
+   * ========================================================= */
+  function u16(b, p) { return b[p] | (b[p + 1] << 8); }
+  function u32(b, p) { return (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0; }
+
+  function findEOCD(b) {
+    for (var i = b.length - 22; i >= Math.max(0, b.length - 65558); i--) {
+      if (b[i] === 0x50 && b[i + 1] === 0x4b && b[i + 2] === 0x05 && b[i + 3] === 0x06) return i;
+    }
+    return -1;
+  }
+
+  async function inflateRaw(bytes) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('当前浏览器不支持在线解压，请使用新版 Chrome / Edge');
+    }
+    var ds = new DecompressionStream('deflate-raw');
+    var stream = new Blob([bytes]).stream().pipeThrough(ds);
+    var ab = await new Response(stream).arrayBuffer();
+    return new Uint8Array(ab);
+  }
+
+  async function extractFromZip(buf, wantName) {
+    var eocd = findEOCD(buf);
+    if (eocd < 0) throw new Error('不是有效的 .docx（缺少 ZIP 结构）');
+    var count = u16(buf, eocd + 10);
+    var cd = u32(buf, eocd + 16);
+    var dec = new TextDecoder('utf-8');
+    var p = cd;
+    for (var i = 0; i < count; i++) {
+      if (u32(buf, p) !== 0x02014b50) break;
+      var method = u16(buf, p + 10);
+      var compSize = u32(buf, p + 20);
+      var nameLen = u16(buf, p + 28);
+      var extraLen = u16(buf, p + 30);
+      var commentLen = u16(buf, p + 32);
+      var localOff = u32(buf, p + 42);
+      var name = dec.decode(buf.subarray(p + 46, p + 46 + nameLen));
+      if (name === wantName) {
+        if (u32(buf, localOff) !== 0x04034b50) throw new Error('ZIP 本地头损坏');
+        var lNameLen = u16(buf, localOff + 26);
+        var lExtraLen = u16(buf, localOff + 28);
+        var start = localOff + 30 + lNameLen + lExtraLen;
+        var data = buf.subarray(start, start + compSize);
+        if (method === 0) return data;
+        if (method === 8) return await inflateRaw(data);
+        throw new Error('不支持的压缩方式：' + method);
+      }
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+    return null;
+  }
+
+  function kids(node, name) {
+    var out = [];
+    if (!node) return out;
+    for (var i = 0; i < node.children.length; i++) {
+      if (node.children[i].localName === name) out.push(node.children[i]);
+    }
+    return out;
+  }
+  function kid(node, name) { return kids(node, name)[0] || null; }
+  function attr(node, name) {
+    if (!node) return '';
+    for (var i = 0; i < node.attributes.length; i++) {
+      if (node.attributes[i].localName === name) return node.attributes[i].value;
+    }
+    return '';
+  }
+  function val(node) { return node ? attr(node, 'val') : ''; }
+
+  function paraText(p) {
+    var out = '';
+    function walk(n) {
+      for (var i = 0; i < n.childNodes.length; i++) {
+        var c = n.childNodes[i];
+        if (c.nodeType === 1) {
+          if (c.localName === 't') out += c.textContent;
+          else if (c.localName === 'br') out += '\n';
+          else if (c.localName === 'tab') out += ' ';
+          else walk(c);
+        }
+      }
+    }
+    walk(p);
+    return out;
+  }
+
+  function paraAlign(p) {
+    var pPr = kid(p, 'pPr');
+    var jc = pPr ? kid(pPr, 'jc') : null;
+    return val(jc) || '';
+  }
+
+  /** 读取段落字号（pt）与加粗，尽量还原 Word 版式 */
+  function paraFormat(p) {
+    var maxSz = 0, bold = false;
+    var runs = p.getElementsByTagNameNS('*', 'r');
+    for (var i = 0; i < runs.length; i++) {
+      var rPr = kid(runs[i], 'rPr');
+      if (!rPr) continue;
+      var sz = parseInt(val(kid(rPr, 'sz')), 10);
+      if (sz > maxSz) maxSz = sz;
+      var b = kid(rPr, 'b');
+      if (b && val(b) !== '0' && val(b) !== 'false') bold = true;
+    }
+    return { size: maxSz ? maxSz / 2 : 0, bold: bold };
+  }
+
+  function paraHTML(p) {
+    var pPr = kid(p, 'pPr');
+    var style = val(pPr ? kid(pPr, 'pStyle') : null) || '';
+    var text = paraText(p);
+    var align = paraAlign(p);
+    var fmt = paraFormat(p);
+    var css = [];
+    if (align) css.push('text-align:' + (align === 'both' ? 'justify' : align));
+    if (fmt.size && Math.abs(fmt.size - 10.5) > 0.6) css.push('font-size:' + fmt.size + 'pt');
+    if (fmt.bold) css.push('font-weight:700');
+    var styleAttr = css.length ? ' style="' + css.join(';') + '"' : '';
+    if (!text) return '<p class="docx-empty" style="min-height:10px"></p>';
+    var safe = esc(text).replace(/\n/g, '<br />');
+    var heading = /heading/i.test(style) || /标题/.test(style);
+    if (fmt.size >= 16 || (heading && fmt.size >= 12)) {
+      return '<h1' + styleAttr + '>' + safe + '</h1>';
+    }
+    if (fmt.size >= 12 || heading) {
+      return '<h2' + styleAttr + '>' + safe + '</h2>';
+    }
+    return '<p' + styleAttr + '>' + safe + '</p>';
+  }
+
+  function cellHTML(tc) {
+    var ps = kids(tc, 'p');
+    if (!ps.length) return '';
+    return ps.map(paraHTML).join('');
+  }
+
+  function tableHTML(tbl) {
+    var trs = kids(tbl, 'tr');
+    var vm = {};                 // 列号 -> 纵向合并起始单元格
+    var table = document.createElement('table');
+
+    // 按 w:tblGrid 的列宽还原表格布局
+    var grid = kid(tbl, 'tblGrid');
+    var cols = grid ? kids(grid, 'gridCol') : [];
+    var widths = cols.map(function (c) { return parseInt(attr(c, 'w'), 10) || 0; });
+    var total = widths.reduce(function (n, w) { return n + w; }, 0);
+    if (total > 0) {
+      var cg = document.createElement('colgroup');
+      widths.forEach(function (w) {
+        var col = document.createElement('col');
+        col.style.width = (w / total * 100).toFixed(2) + '%';
+        cg.appendChild(col);
+      });
+      table.appendChild(cg);
+    } else {
+      table.style.tableLayout = 'auto';
+    }
+
+    trs.forEach(function (tr) {
+      var trEl = document.createElement('tr');
+      var trPr = kid(tr, 'trPr');
+      var trH = trPr ? kid(trPr, 'trHeight') : null;
+      var hVal = trH ? parseInt(attr(trH, 'val'), 10) : 0;
+      if (hVal) trEl.style.height = Math.round(twipToPx(hVal)) + 'px';
+      var col = 0;
+      kids(tr, 'tc').forEach(function (tc) {
+        var tcPr = kid(tc, 'tcPr');
+        var gridSpan = parseInt(val(tcPr ? kid(tcPr, 'gridSpan') : null), 10) || 1;
+        var vMerge = tcPr ? kid(tcPr, 'vMerge') : null;
+
+        if (vMerge && !val(vMerge)) {
+          // 继续上一行的纵向合并
+          if (vm[col]) vm[col].rowSpan = (vm[col].rowSpan || 1) + 1;
+          col += gridSpan;
+          return;
+        }
+
+        var td = document.createElement('td');
+        td.innerHTML = cellHTML(tc);
+        if (gridSpan > 1) td.colSpan = gridSpan;
+        var vAlign = val(tcPr ? kid(tcPr, 'vAlign') : null);
+        if (vAlign) td.style.verticalAlign = (vAlign === 'center' ? 'middle' : vAlign);
+        trEl.appendChild(td);
+        vm[col] = (vMerge && val(vMerge) === 'restart') ? td : null;
+        col += gridSpan;
+      });
+      table.appendChild(trEl);
+    });
+    return table.outerHTML;
+  }
+
+  function bodyHTML(doc) {
+    var body = doc.getElementsByTagNameNS('*', 'body')[0];
+    if (!body) return '';
+    var html = '';
+    for (var i = 0; i < body.children.length; i++) {
+      var n = body.children[i];
+      if (n.localName === 'p') html += paraHTML(n);
+      else if (n.localName === 'tbl') html += tableHTML(n);
+    }
+    return html;
+  }
+
+  /* ---------------- ZIP 读写：用于把配置写回 docx ---------------- */
+  async function readZipEntries(buf) {
+    var eocd = findEOCD(buf);
+    if (eocd < 0) throw new Error('不是有效的 .docx（缺少 ZIP 结构）');
+    var count = u16(buf, eocd + 10);
+    var cd = u32(buf, eocd + 16);
+    var dec = new TextDecoder('utf-8');
+    var map = new Map();
+    var p = cd;
+    for (var i = 0; i < count; i++) {
+      if (u32(buf, p) !== 0x02014b50) break;
+      var method = u16(buf, p + 10);
+      var compSize = u32(buf, p + 20);
+      var nameLen = u16(buf, p + 28);
+      var extraLen = u16(buf, p + 30);
+      var commentLen = u16(buf, p + 32);
+      var localOff = u32(buf, p + 42);
+      var name = dec.decode(buf.subarray(p + 46, p + 46 + nameLen));
+      if (name.charAt(name.length - 1) !== '/') {
+        if (u32(buf, localOff) !== 0x04034b50) throw new Error('ZIP 本地头损坏');
+        var lNameLen = u16(buf, localOff + 26);
+        var lExtraLen = u16(buf, localOff + 28);
+        var start = localOff + 30 + lNameLen + lExtraLen;
+        var data = buf.subarray(start, start + compSize);
+        map.set(name, method === 0 ? data.slice() : await inflateRaw(data));
+      }
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+    return map;
+  }
+
+  var CRC_TABLE = null;
+  function crc32(bytes) {
+    if (!CRC_TABLE) {
+      CRC_TABLE = new Uint32Array(256);
+      for (var n = 0; n < 256; n++) {
+        var c = n;
+        for (var k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+        CRC_TABLE[n] = c >>> 0;
+      }
+    }
+    var crc = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ bytes[i]) & 0xFF];
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  /** 以 store（不压缩）方式重新打包 ZIP，Word 可正常打开 */
+  function zipBuild(map) {
+    var enc = new TextEncoder();
+    var names = Array.from(map.keys());
+    var localParts = [];
+    var centralParts = [];
+    var offset = 0;
+    names.forEach(function (name) {
+      var data = map.get(name);
+      var nameBytes = enc.encode(name);
+      var crc = crc32(data);
+
+      var lh = new Uint8Array(30 + nameBytes.length);
+      var lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0800, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, 0, true);
+      lv.setUint16(12, 0, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, data.length, true);
+      lv.setUint32(22, data.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      lh.set(nameBytes, 30);
+      localParts.push(lh, data);
+
+      var ch = new Uint8Array(46 + nameBytes.length);
+      var cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0800, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, 0, true);
+      cv.setUint16(14, 0, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, data.length, true);
+      cv.setUint32(24, data.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      centralParts.push(ch);
+
+      offset += lh.length + data.length;
+    });
+
+    var centralSize = centralParts.reduce(function (n, c) { return n + c.length; }, 0);
+    var eocd = new Uint8Array(22);
+    var ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, names.length, true);
+    ev.setUint16(10, names.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+
+    var out = new Uint8Array(offset + centralSize + 22);
+    var pos = 0;
+    localParts.concat(centralParts).forEach(function (part) { out.set(part, pos); pos += part.length; });
+    out.set(eocd, pos);
+    return out;
+  }
+
+  function bytesToBase64(bytes) {
+    var bin = '';
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToBytes(b64) {
+    var bin = atob(b64);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function sha256Bytes(bytes) {
+    if (window.crypto && window.crypto.subtle) {
+      var buf = await window.crypto.subtle.digest('SHA-256', bytes);
+      return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+    }
+    return '';
+  }
+
+  /** 保证 [Content_Types].xml 里有指定 Override */
+  function ensureOverride(xml, partName, contentType) {
+    if (xml.indexOf('PartName="' + partName + '"') >= 0) return xml;
+    return xml.replace('</Types>',
+      '<Override PartName="' + partName + '" ContentType="' + contentType + '"/></Types>');
+  }
+
+  /** 读取正文 sectPr 的纸张大小与页边距（twips） */
+  function parsePage(body) {
+    var page = JSON.parse(JSON.stringify(DEFAULT_PAGE));
+    var sect = null;
+    if (body) {
+      for (var i = 0; i < body.children.length; i++) {
+        if (body.children[i].localName === 'sectPr') { sect = body.children[i]; break; }
+      }
+    }
+    if (sect) {
+      var sz = kid(sect, 'pgSz');
+      if (sz) {
+        var w = parseInt(attr(sz, 'w'), 10);
+        var h = parseInt(attr(sz, 'h'), 10);
+        if (w) page.w = w;
+        if (h) page.h = h;
+        var o = attr(sz, 'orient');
+        if (o) page.orient = o;
+      }
+      var mar = kid(sect, 'pgMar');
+      if (mar) {
+        ['top', 'right', 'bottom', 'left'].forEach(function (k) {
+          var v = parseInt(attr(mar, k), 10);
+          if (!isNaN(v)) page.margin[k] = v;
+        });
+      }
+    }
+    page.orient = page.w > page.h ? 'landscape' : 'portrait';
+    return page;
+  }
+
+  async function parseDocx(file) {
+    if (!/\.docx$/i.test(file.name)) throw new Error('请选择 .docx 文件（旧版 .doc 请先另存为 .docx）');
+    if (file.size > 30 * 1024 * 1024) throw new Error('文件过大（>30MB）');
+    var buf = new Uint8Array(await file.arrayBuffer());
+    var entries = await readZipEntries(buf);
+    var xmlBytes = entries.get('word/document.xml');
+    if (!xmlBytes) throw new Error('未找到 word/document.xml，文件可能不是标准 .docx');
+    var xml = new TextDecoder('utf-8').decode(xmlBytes);
+    var doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('文档 XML 解析失败');
+    var html = bodyHTML(doc);
+    if (!html.trim()) throw new Error('文档内容为空');
+
+    // 读取内嵌配置（customXml/item1.xml）
+    var config = null;
+    var cfgBytes = entries.get('customXml/esignConfig.xml');
+    if (cfgBytes) {
+      try {
+        var cfgText = new TextDecoder('utf-8').decode(cfgBytes);
+        var m = /<esign:config[^>]*>([\s\S]*?)<\/esign:config>/.exec(cfgText);
+        if (m) config = JSON.parse(new TextDecoder('utf-8').decode(base64ToBytes(m[1].trim())));
+      } catch (e) { config = null; }
+    }
+    var body = doc.getElementsByTagNameNS('*', 'body')[0];
+    return {
+      html: html,
+      config: config,
+      page: parsePage(body),
+      docHash: await sha256Bytes(xmlBytes),
+      bytes: buf
+    };
+  }
+
+  /* ---------------- 渲染与标记 ---------------- */
+  function assignElementIds(container) {
+    var els = container.querySelectorAll('p, td, table');
+    var n = 0;
+    Array.prototype.forEach.call(els, function (el) {
+      var id = el.getAttribute('data-el');
+      var m = id && /^e(\d+)$/.exec(id);
+      if (m) n = Math.max(n, parseInt(m[1], 10));
+    });
+    Array.prototype.forEach.call(els, function (el) {
+      if (!el.getAttribute('data-el')) el.setAttribute('data-el', 'e' + (++n));
+    });
+  }
+
+  /** 单元格内的段落统一归到单元格，避免选到半格 */
+  function normalizeEl(el) {
+    if (!el) return null;
+    if (el.tagName === 'P' && el.closest('td')) return el.closest('td');
+    return el;
+  }
+
+  /** 按 Word 纸张大小/页边距渲染，打印时同步 @page 并做轻微缩放避免多出一页 */
+  function applyPageStyle(box) {
+    var page = (tpl && tpl.page) ? tpl.page : DEFAULT_PAGE;
+    var wPx = Math.round(twipToPx(page.w));
+    var hPx = Math.round(twipToPx(page.h));
+    var padTop = Math.round(twipToPx(page.margin.top));
+    var padRight = Math.round(twipToPx(page.margin.right));
+    var padBottom = Math.round(twipToPx(page.margin.bottom));
+    var padLeft = Math.round(twipToPx(page.margin.left));
+
+    box.style.width = wPx + 'px';
+    box.style.padding = padTop + 'px ' + padRight + 'px ' + padBottom + 'px ' + padLeft + 'px';
+    box.style.boxSizing = 'border-box';
+
+    // 先量真实内容高度（排除 min-height 与屏幕缩放的影响）
+    box.style.minHeight = '0';
+    box.style.zoom = '';
+    var contentH = Math.max(0, box.scrollHeight - padTop - padBottom);
+    box.style.minHeight = hPx + 'px';
+
+    // 打印可用高度 = 纸张高度 - 上下页边距
+    var availH = Math.max(1, twipToPx(page.h) - padTop - padBottom);
+    var ratio = contentH / availH;
+    var printZoom = 1;
+    if (ratio > 1 && ratio <= 1.15) {
+      // 只差一点点时轻微缩小，避免多出一页；真多页的文档不缩
+      printZoom = Math.max(0.8, 1 / ratio);
+    }
+
+    // 屏幕预览：页宽大于容器时按比例缩放，保持版式比例
+    if (box.parentElement && box.parentElement.clientWidth > 0) {
+      var avail = box.parentElement.clientWidth - 60;
+      box.style.zoom = (wPx > avail) ? (avail / wPx).toFixed(3) : '';
+    }
+
+    updatePageRule(page, printZoom);
+  }
+
+  function updatePageRule(page, printZoom) {
+    var style = document.getElementById('docPageRule');
+    if (!style) {
+      style = document.createElement('style');
+      style.id = 'docPageRule';
+      document.head.appendChild(style);
+    }
+    var wmm = twipToMm(page.w).toFixed(1);
+    var hmm = twipToMm(page.h).toFixed(1);
+    var mt = twipToMm(page.margin.top).toFixed(1);
+    var mr = twipToMm(page.margin.right).toFixed(1);
+    var mb = twipToMm(page.margin.bottom).toFixed(1);
+    var ml = twipToMm(page.margin.left).toFixed(1);
+    var zoom = (printZoom && printZoom < 1) ? printZoom.toFixed(3) : '1';
+    style.textContent =
+      '@page{size:' + wmm + 'mm ' + hmm + 'mm;margin:0;}' +
+      '@media print{' +
+        'html,body{width:auto!important;height:auto!important;margin:0!important;padding:0!important;}' +
+        '.docx-wrap{padding:0!important;border:0!important;box-shadow:none!important;max-height:none!important;overflow:visible!important;}' +
+        // 不强制页高：浏览器打印边距/页眉会压缩可打印高度，固定页高必然多出一页
+        '.docx-doc{width:auto!important;min-height:0!important;box-sizing:border-box!important;' +
+        'zoom:' + zoom + '!important;' +
+        'padding:' + mt + 'mm ' + mr + 'mm ' + mb + 'mm ' + ml + 'mm!important;}' +
+      '}';
+  }
+
+  function renderConfig() {
+    var box = $('docPreview');
+    selectedEls = [];
+    box.innerHTML = tpl.html;
+    assignElementIds(box);
+    // 固化元素 ID，运行时才能按 data-el 定位签名位
+    tpl.html = box.innerHTML;
+    saveTpl();
+    // 标记签名位
+    tpl.sigs.forEach(function (sig) {
+      var el = box.querySelector('[data-el="' + sig.elId + '"]');
+      if (!el) return;
+      var span = document.createElement('span');
+      span.className = 'mark';
+      span.textContent = '签名位 · ' + roleName(sig.role);
+      span.title = '锁定范围：' + lockLabelFor(sig.lockId);
+      el.appendChild(span);
+    });
+    // 字段键值对标记：标签 + 值（重复 key 带 #序号）
+    var fieldKeyCounts = {};
+    tpl.fields.forEach(function (f) { fieldKeyCounts[f.key] = (fieldKeyCounts[f.key] || 0) + 1; });
+    var fieldKeySeen = {};
+    tpl.fields.forEach(function (f) {
+      fieldKeySeen[f.key] = (fieldKeySeen[f.key] || 0) + 1;
+      var suffix = fieldKeyCounts[f.key] > 1 ? ' #' + fieldKeySeen[f.key] : '';
+      var kEl = f.keyElId ? box.querySelector('[data-el="' + f.keyElId + '"]') : null;
+      if (kEl) {
+        var ks = document.createElement('span');
+        ks.className = 'mark key';
+        ks.textContent = '键 · ' + f.key + suffix;
+        kEl.appendChild(ks);
+      }
+      var vEl = box.querySelector('[data-el="' + f.valueElId + '"]');
+      if (vEl) {
+        var vs = document.createElement('span');
+        vs.className = 'mark value';
+        vs.textContent = '值 · ' + f.key + suffix;
+        vEl.appendChild(vs);
+      }
+    });
+    applyPageStyle(box);
+    bindPreviewEvents(box);
+    renderLists();
+    updateSelUI();
+  }
+
+  /** 字段提取：去掉标记/签名块后取元素文本 */
+  function fieldValue(elId, box) {
+    var el = box.querySelector('[data-el="' + elId + '"]');
+    if (!el) return '';
+    var clone = el.cloneNode(true);
+    Array.prototype.forEach.call(clone.querySelectorAll('.mark, .slot, .sig-inline, .lock-tag'), function (n) { n.remove(); });
+    return (clone.innerText || '').replace(/\s+/g, ' ').trim();
+  }
+
+  /** 运行页字段键值对面板 */
+  function renderFieldExtract() {
+    var card = $('fieldExtract');
+    if (!card) return;
+    if (!tpl.fields.length) { card.hidden = true; return; }
+    card.hidden = false;
+    var box = $('docRun');
+    var groups = {};
+    var order = [];
+    tpl.fields.forEach(function (f) {
+      if (!groups[f.key]) { groups[f.key] = []; order.push(f.key); }
+      groups[f.key].push(fieldValue(f.valueElId, box));
+    });
+    var rows = order.map(function (key) {
+      var vals = groups[key];
+      return vals.map(function (v, idx) {
+        var label = key + (vals.length > 1 ? ' #' + (idx + 1) : '');
+        return '<tr><td class="mono">' + esc(label) + '</td><td>' + esc(v || '—') + '</td></tr>';
+      }).join('');
+    }).join('');
+    $('fieldExtractBody').innerHTML =
+      '<table class="rec-table" style="table-layout:auto"><thead><tr>' +
+      '<th style="width:200px">key</th><th>当前值</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function renderRun() {
+    var box = $('docRun');
+    box.innerHTML = state.docHtml || tpl.html;
+    Array.prototype.forEach.call(box.querySelectorAll('.lock-hint'), function (n) { n.classList.remove('lock-hint'); });
+    var lockedRoot = !!state.locked;
+    box.setAttribute('contenteditable', lockedRoot ? 'false' : 'true');
+    box.classList.toggle('locked', lockedRoot);
+
+    // 注入签名位 / 已签名
+    tpl.sigs.forEach(function (sig) {
+      var el = box.querySelector('[data-el="' + sig.elId + '"]');
+      if (!el) return;
+      if (el.querySelector('[data-sig-id="' + sig.id + '"]')) return; // 已渲染
+      var rec = state.signed[sig.id];
+      var node = document.createElement('span');
+      if (rec) {
+        node.className = 'sig-inline';
+        node.setAttribute('data-sig-id', sig.id);
+        node.setAttribute('contenteditable', 'false');
+        node.innerHTML = '<img alt="签名" src="' + rec.image + '" /><span class="meta">' +
+          esc(roleName(sig.role)) + ' · ' + esc(rec.name) + ' · ' + esc(rec.time) + '</span>';
+      } else {
+        node.className = 'slot';
+        node.setAttribute('contenteditable', 'false');
+        node.setAttribute('data-sig', sig.id);
+        node.textContent = '✍ 点击签名（' + roleName(sig.role) + '）';
+      }
+      el.appendChild(node);
+    });
+    applyPageStyle(box);
+    refreshRunStatus();
+    renderFieldExtract();
+  }
+
+  function roleName(key) {
+    var r = tpl.roles.filter(function (x) { return x.key === key; })[0];
+    return r ? r.name : key;
+  }
+
+  function bindPreviewEvents(box) {
+    box.onclick = null;
+    box.onmousedown = function (e) {
+      if (e.button !== 0) return;
+      var el = e.target.closest('[data-el]');
+      if (!el || !box.contains(el)) {
+        selectedEls = [];
+        paintSelection(box);
+        return;
+      }
+      el = normalizeEl(el);
+      if (el.tagName === 'TABLE') return; // 表格整体用「选中所在表格」
+      e.preventDefault();
+      var multi = e.ctrlKey || e.metaKey;
+      var base = multi ? selectedEls.slice() : [];
+      dragState = { anchor: el, last: el, base: base, moved: false };
+      selectedEls = base.concat([el.getAttribute('data-el')]).filter(uniqueFilter);
+      box.classList.add('selecting');
+      paintSelection(box);
+      document.removeEventListener('mousemove', onDocMouseMove);
+      document.removeEventListener('mouseup', onDocMouseUp);
+      document.addEventListener('mousemove', onDocMouseMove);
+      document.addEventListener('mouseup', onDocMouseUp);
+    };
+  }
+
+  function uniqueFilter(v, i, arr) { return arr.indexOf(v) === i; }
+
+  var dragState = null;
+
+  function onDocMouseMove(e) {
+    if (!dragState) return;
+    var box = $('docPreview');
+    var under = document.elementFromPoint(e.clientX, e.clientY);
+    var el = under ? under.closest('[data-el]') : null;
+    if (!el || !box.contains(el)) return;
+    el = normalizeEl(el);
+    if (el.tagName === 'TABLE') return;
+    if (el === dragState.last) return;
+    dragState.last = el;
+    var ids = computeRangeIds(dragState.anchor, el, box);
+    if (!ids || !ids.length) return;
+    var base = dragState.base || [];
+    selectedEls = base.concat(ids.filter(function (id) { return base.indexOf(id) < 0; }));
+    dragState.moved = true;
+    paintSelection(box);
+  }
+
+  function onDocMouseUp() {
+    if (!dragState) return;
+    var box = $('docPreview');
+    box.classList.remove('selecting');
+    selectedEls = selectedEls.filter(uniqueFilter);
+    paintSelection(box);
+    dragState = null;
+    document.removeEventListener('mousemove', onDocMouseMove);
+    document.removeEventListener('mouseup', onDocMouseUp);
+  }
+
+  function selectableList(box) {
+    return Array.prototype.slice.call(box.querySelectorAll('p[data-el], td[data-el]'))
+      .filter(function (el) { return !(el.tagName === 'P' && el.closest('td')); });
+  }
+
+  function computeRangeIds(a, b, box) {
+    if (a.tagName === 'TD' && b.tagName === 'TD' && a.closest('table') === b.closest('table')) {
+      return rectCellIds(a, b);
+    }
+    var list = selectableList(box);
+    var ia = list.indexOf(a), ib = list.indexOf(b);
+    if (ia < 0 || ib < 0) return [b.getAttribute('data-el')];
+    if (ia > ib) { var t = ia; ia = ib; ib = t; }
+    return list.slice(ia, ib + 1).map(function (el) { return el.getAttribute('data-el'); });
+  }
+
+  /** 同一表格内按矩形框选单元格（处理 rowspan / colspan） */
+  function rectCellIds(a, b) {
+    var table = a.closest('table');
+    var pos = cellPositions(table);
+    var pa = pos.get(a), pb = pos.get(b);
+    if (!pa || !pb) return [a.getAttribute('data-el'), b.getAttribute('data-el')];
+    var r1 = Math.min(pa.r, pb.r), r2 = Math.max(pa.r, pb.r);
+    var c1 = Math.min(pa.c, pb.c), c2 = Math.max(pa.c, pb.c);
+    var ids = [];
+    pos.forEach(function (p, cell) {
+      if (p.r <= r2 && p.r + p.rs - 1 >= r1 && p.c <= c2 && p.c + p.cs - 1 >= c1) {
+        ids.push(cell.getAttribute('data-el'));
+      }
+    });
+    return ids;
+  }
+
+  /** 计算表格中每个单元格的起始行列（考虑合并） */
+  function cellPositions(table) {
+    var map = new Map();
+    var occupied = {};
+    var rows = table.rows;
+    for (var r = 0; r < rows.length; r++) {
+      var c = 0;
+      for (var i = 0; i < rows[r].cells.length; i++) {
+        var cell = rows[r].cells[i];
+        while (occupied[r + ',' + c]) c++;
+        var rs = cell.rowSpan || 1;
+        var cs = cell.colSpan || 1;
+        for (var dr = 0; dr < rs; dr++) {
+          for (var dc = 0; dc < cs; dc++) occupied[(r + dr) + ',' + (c + dc)] = true;
+        }
+        map.set(cell, { r: r, c: c, rs: rs, cs: cs });
+        c += cs;
+      }
+    }
+    return map;
+  }
+
+  function paintSelection(box) {
+    Array.prototype.forEach.call(box.querySelectorAll('.selected'), function (x) { x.classList.remove('selected'); });
+    selectedEls.forEach(function (id) {
+      var n = box.querySelector('[data-el="' + id + '"]');
+      if (n) n.classList.add('selected');
+    });
+    updateSelUI();
+  }
+
+  function updateSelUI() {
+    var count = selectedEls.length;
+    $('selCount').textContent = count + ' 个元素';
+    $('btnAddSig').disabled = count !== 1;
+    $('btnAddField').disabled = count !== 2;
+    $('btnMakeLock').disabled = count === 0;
+    if ($('fieldSelHint')) {
+      $('fieldSelHint').textContent = count === 2
+        ? '已选 2 个：第 1 个作标签，第 2 个作值'
+        : ('已选 ' + count + ' 个元素（需要 2 个）');
+    }
+    $('btnPickTable').disabled = count === 0;
+    $('btnClearSel').disabled = count === 0;
+    if (!count) {
+      $('selBox').textContent = '按住左键拖选一片（段落/单元格），Ctrl / Cmd + 点击可加选';
+      return;
+    }
+    var box = $('docPreview');
+    var first = box.querySelector('[data-el="' + selectedEls[0] + '"]');
+    var t = first ? (first.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+    $('selBox').textContent = '已选 ' + count + ' 个元素' + (t ? '：' + t : '') + (count > 1 ? ' …' : '');
+  }
+
+  function renderLists() {
+    var sigBox = $('sigList');
+    var lockBox = $('lockList');
+
+    sigBox.innerHTML = tpl.sigs.length ? tpl.sigs.map(function (sig, i) {
+      return '<div class="list-item" style="flex-wrap:wrap">' +
+        '<b>' + esc(roleName(sig.role)) + '</b>' +
+        '<span class="txt">' + esc(sig.elId) + '</span>' +
+        '<select class="lock-select" data-lock-for="' + i + '">' + lockOptionsHTML(sig.lockId) + '</select>' +
+        '<button class="op" data-del-sig="' + i + '">删除</button>' +
+      '</div>';
+    }).join('') : '<div class="empty-line">尚未标记签名位</div>';
+
+    lockBox.innerHTML = tpl.locks.length ? tpl.locks.map(function (l, i) {
+      return '<div class="list-item">' +
+        '<b>' + esc(l.name) + '</b>' +
+        '<span class="txt">' + l.els.length + ' 个元素</span>' +
+        '<button class="op" data-ren-lock="' + i + '">改名</button>' +
+        '<button class="op" data-del-lock="' + i + '">删除</button>' +
+      '</div>';
+    }).join('') : '<div class="empty-line">多选正文元素后点「创建锁定项」</div>';
+
+    $('sigCount').textContent = String(tpl.sigs.length);
+    $('lockCount').textContent = String(tpl.locks.length);
+
+    Array.prototype.forEach.call(sigBox.querySelectorAll('[data-del-sig]'), function (b) {
+      b.onclick = function () {
+        tpl.sigs.splice(parseInt(b.getAttribute('data-del-sig'), 10), 1);
+        saveTpl();
+        renderConfig();
+        renderRun();
+      };
+    });
+
+    Array.prototype.forEach.call(sigBox.querySelectorAll('[data-lock-for]'), function (sel) {
+      sel.onchange = function () {
+        var idx = parseInt(sel.getAttribute('data-lock-for'), 10);
+        tpl.sigs[idx].lockId = sel.value;
+        saveTpl();
+      };
+    });
+
+    Array.prototype.forEach.call(lockBox.querySelectorAll('[data-del-lock]'), function (b) {
+      b.onclick = function () {
+        var idx = parseInt(b.getAttribute('data-del-lock'), 10);
+        var removed = tpl.locks[idx];
+        if (!removed) return;
+        if (!confirm('删除锁定项「' + removed.name + '」？关联的签名位会改为自动锁定。')) return;
+        tpl.locks.splice(idx, 1);
+        tpl.sigs.forEach(function (s) { if (s.lockId === removed.id) s.lockId = 'AUTO'; });
+        saveTpl();
+        renderConfig();
+        renderRun();
+      };
+    });
+
+    Array.prototype.forEach.call(lockBox.querySelectorAll('[data-ren-lock]'), function (b) {
+      b.onclick = function () {
+        var idx = parseInt(b.getAttribute('data-ren-lock'), 10);
+        var l = tpl.locks[idx];
+        if (!l) return;
+        var name = prompt('锁定项名称', l.name);
+        if (name === null) return;
+        l.name = name.trim() || l.name;
+        saveTpl();
+        renderConfig();
+        renderRun();
+      };
+    });
+
+    var fieldBox = $('fieldList');
+    var keyCounts = {};
+    tpl.fields.forEach(function (f) { keyCounts[f.key] = (keyCounts[f.key] || 0) + 1; });
+    var keySeen = {};
+    fieldBox.innerHTML = tpl.fields.length ? tpl.fields.map(function (f, i) {
+      keySeen[f.key] = (keySeen[f.key] || 0) + 1;
+      var label = f.key + (keyCounts[f.key] > 1 ? ' #' + keySeen[f.key] : '');
+      return '<div class="list-item">' +
+        '<b>' + esc(label) + '</b>' +
+        '<span class="txt">' + esc(f.keyElId || '—') + ' → ' + esc(f.valueElId) + '</span>' +
+        '<button class="op" data-ren-field="' + i + '">改名</button>' +
+        '<button class="op" data-del-field="' + i + '">删除</button>' +
+      '</div>';
+    }).join('') : '<div class="empty-line">如：标签「批号」→ 值单元格</div>';
+    $('fieldCount').textContent = String(tpl.fields.length);
+
+    Array.prototype.forEach.call(fieldBox.querySelectorAll('[data-del-field]'), function (b) {
+      b.onclick = function () {
+        tpl.fields.splice(parseInt(b.getAttribute('data-del-field'), 10), 1);
+        saveTpl();
+        renderConfig();
+        renderRun();
+      };
+    });
+
+    Array.prototype.forEach.call(fieldBox.querySelectorAll('[data-ren-field]'), function (b) {
+      b.onclick = function () {
+        var idx = parseInt(b.getAttribute('data-ren-field'), 10);
+        var f = tpl.fields[idx];
+        if (!f) return;
+        var key = prompt('字段 key（可重名，也可改成「批号（前段）」区分）', f.key);
+        if (key === null) return;
+        key = key.trim();
+        if (!key) return;
+        f.key = key;
+        f.name = key;
+        saveTpl();
+        renderConfig();
+        renderRun();
+      };
+    });
+  }
+
+  function lockOptionsHTML(sel) {
+    var base = [
+      ['AUTO', '锁定：自动（最近表格）'],
+      ['DOC', '锁定：整篇文档'],
+      ['SELF', '锁定：仅该元素']
+    ];
+    var html = base.map(function (o) {
+      return '<option value="' + o[0] + '"' + (sel === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('');
+    html += tpl.locks.map(function (l) {
+      return '<option value="' + l.id + '"' + (sel === l.id ? ' selected' : '') + '>锁定区：' + esc(l.name) + '</option>';
+    }).join('');
+    return html;
+  }
+
+  function lockLabelFor(id) {
+    if (!id || id === 'AUTO') return '自动（最近表格）';
+    if (id === 'DOC') return '整篇文档';
+    if (id === 'SELF') return '仅签名元素';
+    var l = tpl.locks.filter(function (x) { return x.id === id; })[0];
+    return l ? ('锁定区：' + l.name) : '自动（最近表格）';
+  }
+
+  /* ---------------- 运行状态 ---------------- */
+  function refreshRunStatus() {
+    var total = tpl ? tpl.sigs.length : 0;
+    var signed = state.signed ? Object.keys(state.signed).length : 0;
+    $('runStat').textContent = signed + ' / ' + total + ' 已签署';
+    var st = $('runStatus');
+    if (!total) { st.textContent = '未配置'; st.className = 'pill'; }
+    else if (signed === 0) { st.textContent = '未开始'; st.className = 'pill'; }
+    else if (signed >= total) { st.textContent = '签署完成'; st.className = 'pill ok'; }
+    else { st.textContent = '签署中'; st.className = 'pill warn'; }
+  }
+
+  /* ---------------- 签署 ---------------- */
+  function openSign(sigId) {
+    var sig = tpl.sigs.filter(function (s) { return s.id === sigId; })[0];
+    if (!sig) return;
+    pendingSig = sig;
+
+    // 高亮该签名位对应的锁定区，让用户签之前知道会锁哪里
+    clearLockHint();
+    var box = $('docRun');
+    var slotEl = box.querySelector('[data-el="' + sig.elId + '"]');
+    var targets = resolveLockTargets(box, sig, slotEl);
+    targets.forEach(function (t) {
+      if (t) {
+        t.classList.add('lock-hint');
+        lockHintEls.push(t);
+      }
+    });
+    var label = lockLabelFor(sig.lockId);
+    var targetIds = targets.map(function (t) {
+      return t === box ? '整篇' : (t.getAttribute('data-el') || '');
+    }).filter(Boolean);
+    $('signSlotText').textContent = '锁定范围：' + label +
+      (targets.length ? '（' + targets.length + ' 个区域：' + targetIds.slice(0, 6).join('、') + '）' : '') +
+      ' · 签名位 ' + sig.elId;
+
+    $('signModalTitle').textContent = '电子签名 · ' + roleName(sig.role);
+    $('signError').classList.remove('show');
+    $('signPassword').value = '';
+    $('signerSelect').value = sig.role === 'R2' ? 'LS' : 'ZS';
+    refreshPreviewImage();
+    $('signModal').classList.add('show');
+    setTimeout(function () { $('signPassword').focus(); }, 50);
+  }
+
+  function clearLockHint() {
+    lockHintEls.forEach(function (el) { el.classList.remove('lock-hint'); });
+    lockHintEls = [];
+  }
+
+  function refreshPreviewImage() {
+    var p = readProfile();
+    var box = $('signPreview');
+    if (p && p.image) box.innerHTML = '<img alt="签名" src="' + p.image + '" />';
+    else box.innerHTML = '<span class="empty">尚未设置签名<br />请先到 <a href="index.html">我的签名</a> 采集并保存</span>';
+    return p;
+  }
+  function readProfile() {
+    try { var raw = storeGet(STORE_PROFILE); var p = raw ? JSON.parse(raw) : null; return p; }
+    catch (e) { return null; }
+  }
+
+  function doSign() {
+    var p = readProfile();
+    var err = $('signError');
+    if (!p || !p.image) { err.textContent = '尚未设置签名，请先到「我的签名」采集'; err.classList.add('show'); return; }
+    if (!p.enabled) { err.textContent = '签名已停用，请先到「我的签名」启用'; err.classList.add('show'); return; }
+    if ($('signPassword').value !== DEMO_PASSWORD) {
+      err.textContent = '密码错误（演示密码 123456）'; err.classList.add('show');
+      $('signPassword').value = '';
+      return;
+    }
+    var signer = $('signerSelect').value === 'LS' ? { name: '李四', no: 'EMP002' } : { name: '张三', no: 'EMP001' };
+    var sig = pendingSig;
+    var seq = Object.keys(state.signed).length + 1;
+    var rec = {
+      signNo: 'ES-' + todayStamp() + '-' + ('000' + seq).slice(-4),
+      name: signer.name,
+      employeeNo: signer.no,
+      role: roleName(sig.role),
+      meaning: roleName(sig.role),
+      image: p.image,
+      time: fmtTime(new Date())
+    };
+    state.signed[sig.id] = rec;
+
+    // 应用到 DOM
+    var box = $('docRun');
+    var el = box.querySelector('[data-el="' + sig.elId + '"]');
+    if (el) {
+      var slot = el.querySelector('[data-sig="' + sig.id + '"]');
+      if (slot) {
+        slot.className = 'sig-inline';
+        slot.removeAttribute('data-sig');
+        slot.setAttribute('data-sig-id', sig.id);
+        slot.innerHTML = '<img alt="签名" src="' + rec.image + '" /><span class="meta">' +
+          esc(rec.role) + ' · ' + esc(rec.name) + ' · ' + esc(rec.time) + '</span>';
+      }
+      // 锁定范围
+      applyLock(box, sig, el);
+    }
+    if (sig.lockId === 'DOC') state.locked = true;
+    clearLockHint();
+    stripSlots(box);
+    // 签名块不入 docHtml，渲染时按 state.signed 注入，避免 base64 图片重复占用存储
+    Array.prototype.forEach.call(box.querySelectorAll('.sig-inline'), function (n) { n.remove(); });
+    state.docHtml = box.innerHTML;
+    saveRun();
+    closeSign();
+    renderRun();
+    writeRecord(sig, rec);
+    toast('签署完成 · ' + rec.signNo, 'ok');
+  }
+
+  function applyLock(box, sig, el) {
+    if (sig.lockId === 'DOC') {
+      box.setAttribute('contenteditable', 'false');
+      box.classList.add('locked');
+      return;
+    }
+    var targets = resolveLockTargets(box, sig, el);
+    targets.forEach(function (t) {
+      if (!t || t === box) return;
+      t.setAttribute('contenteditable', 'false');
+      t.classList.add('locked');
+    });
+  }
+
+  /** 锁定目标：整篇 / 仅元素 / 自定义锁定区 / 自动（最近表格） */
+  function resolveLockTargets(box, sig, el) {
+    if (sig.lockId === 'DOC') return [box];
+    if (sig.lockId === 'SELF') return [el];
+    if (sig.lockId && sig.lockId !== 'AUTO') {
+      var g = tpl.locks.filter(function (l) { return l.id === sig.lockId; })[0];
+      if (g) {
+        return g.els.map(function (id) { return box.querySelector('[data-el="' + id + '"]'); })
+          .filter(function (x) { return !!x; });
+      }
+    }
+    return [el.closest('table') || el];
+  }
+
+  function stripSlots(box) {
+    Array.prototype.forEach.call(box.querySelectorAll('.slot'), function (s) { s.remove(); });
+  }
+
+  function writeRecord(sig, rec) {
+    digest(JSON.stringify({ file: tpl.fileName, el: sig.elId, lock: sig.lockId, time: rec.time })).then(function (h) {
+      var list = [];
+      try { list = JSON.parse(storeGet(STORE_RECORDS) || '[]'); } catch (e) { list = []; }
+      list.unshift({
+        id: 'w' + Date.now(),
+        day: todayStamp(),
+        signNo: rec.signNo,
+        bizType: 'RECORD',
+        bizId: tpl.fileName,
+        scope: sig.lockId === 'DOC' ? 'DOC' : 'BLOCK',
+        blockId: sig.elId,
+        blockTitle: sig.elId,
+        meaning: sig.role,
+        meaningLabel: roleName(sig.role),
+        signerName: rec.name,
+        employeeNo: rec.employeeNo,
+        department: '质量部',
+        image: rec.image,
+        contentSnapshot: JSON.stringify({ file: tpl.fileName, el: sig.elId, lock: sig.lockId }),
+        contentHash: h,
+        provider: 'LOCAL',
+        signStatus: 'SIGNED',
+        signedAt: rec.time,
+        verify: null
+      });
+      storeSet(STORE_RECORDS, JSON.stringify(list.slice(0, 30)));
+    });
+  }
+
+  function closeSign() { clearLockHint(); $('signModal').classList.remove('show'); pendingSig = null; }
+
+  /* ---------------- 上传与发布 ---------------- */
+  /** 刷新后原始 docx 字节会丢失，此时让用户重新选择同一文件 */
+  function ensureDocxBytes() {
+    if (currentDocxBytes) return Promise.resolve(currentDocxBytes);
+    return new Promise(function (resolve, reject) {
+      var inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = '.docx';
+      inp.style.display = 'none';
+      document.body.appendChild(inp);
+      inp.onchange = function () {
+        var f = inp.files && inp.files[0];
+        document.body.removeChild(inp);
+        if (!f) { reject(new Error('未选择文件')); return; }
+        if (!/\.docx$/i.test(f.name)) { reject(new Error('请选择 .docx 文件')); return; }
+        if (tpl && tpl.fileName && f.name !== tpl.fileName) {
+          if (!confirm('选择的文件（' + f.name + '）与当前模板（' + tpl.fileName + '）不一致，仍要保存吗？')) {
+            reject(new Error('已取消'));
+            return;
+          }
+        }
+        f.arrayBuffer().then(function (ab) {
+          currentDocxBytes = new Uint8Array(ab);
+          resolve(currentDocxBytes);
+        }, function () { reject(new Error('读取文件失败')); });
+      };
+      inp.click();
+    });
+  }
+
+  /** 把当前配置写入 docx 的 customXml 部件，另存为 Word */
+  async function saveAsWord() {
+    var srcBytes;
+    try {
+      srcBytes = await ensureDocxBytes();
+    } catch (e) {
+      if (e && e.message && e.message !== '已取消') toast(e.message, 'err');
+      return;
+    }
+    var btn = $('btnSaveWord');
+    var oldText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '生成中…';
+    try {
+      var entries = await readZipEntries(srcBytes);
+      var cfg = {
+        version: 1,
+        docHash: currentDocHash,
+        roles: tpl.roles,
+        locks: tpl.locks,
+        fields: tpl.fields,
+        sigs: tpl.sigs
+      };
+      var b64 = bytesToBase64(new TextEncoder().encode(JSON.stringify(cfg)));
+      var enc = new TextEncoder();
+      entries.set('customXml/esignConfig.xml', enc.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+        '<esign:config xmlns:esign="urn:tonghui:esign">' + b64 + '</esign:config>'));
+      entries.set('customXml/esignConfigProps.xml', enc.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+        '<ds:datastoreItem ds:itemID="{5A3F0E1C-9B2D-4C7A-9E44-1D2B3C4D5E6F}" ' +
+        'xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"><ds:schemaRefs/></ds:datastoreItem>'));
+      entries.set('customXml/_rels/esignConfig.xml.rels', enc.encode(
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps" Target="esignConfigProps.xml"/>' +
+        '</Relationships>'));
+
+      var ctBytes = entries.get('[Content_Types].xml');
+      var ct = ctBytes ? new TextDecoder('utf-8').decode(ctBytes)
+        : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+          '<Default Extension="xml" ContentType="application/xml"/>' +
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+          '</Types>';
+      ct = ensureOverride(ct, '/customXml/esignConfigProps.xml',
+        'application/vnd.openxmlformats-officedocument.customXmlProperties+xml');
+      entries.set('[Content_Types].xml', enc.encode(ct));
+
+      var relName = 'word/_rels/document.xml.rels';
+      var relBytes = entries.get(relName);
+      var rels = relBytes ? new TextDecoder('utf-8').decode(relBytes)
+        : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+      if (rels.indexOf('customXml/esignConfig.xml') < 0) {
+        rels = rels.replace('</Relationships>',
+          '<Relationship Id="rIdEsignCfg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml" Target="../customXml/esignConfig.xml"/></Relationships>');
+      }
+      entries.set(relName, enc.encode(rels));
+
+      var out = zipBuild(entries);
+      var blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = (tpl.fileName || 'template').replace(/\.docx$/i, '') + '-esign.docx';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        URL.revokeObjectURL(url);
+        if (a.parentNode) a.parentNode.removeChild(a);
+      }, 3000);
+      toast('已生成带配置的 Word，可重新拖入验证识别', 'ok');
+    } catch (e) {
+      toast('生成失败：' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = oldText;
+    }
+  }
+
+  async function handleFile(file) {
+    try {
+      $('uploadHint').textContent = '正在解析：' + file.name + ' …';
+      var parsed = await parseDocx(file);
+      var cfg = parsed.config;
+      currentDocxBytes = parsed.bytes;
+      currentDocHash = parsed.docHash;
+
+      var defaultRoles = [
+        { key: 'R1', name: '检查人' },
+        { key: 'R2', name: '复核人' }
+      ];
+      tpl = {
+        fileName: file.name,
+        html: parsed.html,
+        page: parsed.page || JSON.parse(JSON.stringify(DEFAULT_PAGE)),
+        roles: (cfg && cfg.roles && cfg.roles.length === 2) ? cfg.roles : defaultRoles,
+        locks: (cfg && cfg.locks) ? cfg.locks : [],
+        fields: (cfg && cfg.fields) ? cfg.fields : [],
+        sigs: (cfg && cfg.sigs) ? cfg.sigs : []
+      };
+      state = { docHtml: '', signed: {}, locked: false };
+      saveTpl(); saveRun();
+      $('stepUpload').hidden = true;
+      $('stepWork').hidden = false;
+      $('fileMeta').textContent = file.name;
+      $('role1Name').value = tpl.roles[0].name;
+      $('role2Name').value = tpl.roles[1].name;
+      renderConfig();
+      renderRun();
+      switchTab('config');
+
+      if (cfg) {
+        toast('已从 Word 识别配置：' + tpl.sigs.length + ' 个签名位 / ' +
+          tpl.locks.length + ' 个锁定项 / ' + tpl.fields.length + ' 个字段', 'ok');
+        if (cfg.docHash && cfg.docHash !== parsed.docHash) {
+          toast('文档内容已修改，原配置可能不再准确', 'err');
+        }
+      } else {
+        toast('解析完成：' + file.name, 'ok');
+      }
+    } catch (err) {
+      $('uploadHint').textContent = '解析失败：' + err.message;
+      toast('解析失败：' + err.message, 'err');
+    }
+  }
+
+  function bindUpload() {
+    var dz = $('dropzone');
+    dz.addEventListener('click', function (e) {
+      if (e.target && e.target.id === 'fileInput') return; // 避免 fileInput.click() 冒泡导致递归
+      $('fileInput').click();
+    });
+    $('fileInput').addEventListener('change', function (e) {
+      if (e.target.files && e.target.files[0]) handleFile(e.target.files[0]);
+      e.target.value = '';
+    });
+    ['dragenter', 'dragover'].forEach(function (ev) {
+      dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.add('drag'); });
+    });
+    ['dragleave', 'drop'].forEach(function (ev) {
+      dz.addEventListener(ev, function (e) { e.preventDefault(); dz.classList.remove('drag'); });
+    });
+    dz.addEventListener('drop', function (e) {
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleFile(f);
+    });
+  }
+
+  /* ---------------- 初始化 ---------------- */
+  function init() {
+    if (inited) return;
+    inited = true;
+
+    window.addEventListener('error', function (e) {
+      try { toast('脚本异常：' + (e.message || '未知错误'), 'err'); } catch (x) {}
+    });
+
+    $('jsState').textContent = '脚本就绪';
+    $('jsState').classList.add('ok');
+
+    if (!storageAvailable()) {
+      setTimeout(function () {
+        toast('浏览器禁用了本地存储：配置只保存在内存，刷新会丢失', 'err');
+      }, 600);
+    }
+
+    bindUpload();
+
+    if (tpl) {
+      $('stepUpload').hidden = true;
+      $('stepWork').hidden = false;
+      $('fileMeta').textContent = tpl.fileName || '';
+      $('role1Name').value = tpl.roles[0] ? tpl.roles[0].name : '检查人';
+      $('role2Name').value = tpl.roles[1] ? tpl.roles[1].name : '复核人';
+      renderConfig();
+      renderRun();
+    }
+
+    // 角色名
+    ['role1Name', 'role2Name'].forEach(function (id) {
+      $(id).addEventListener('change', function () {
+        tpl.roles[0].name = $('role1Name').value.trim() || '检查人';
+        tpl.roles[1].name = $('role2Name').value.trim() || '复核人';
+        saveTpl();
+        renderConfig();
+        renderRun();
+      });
+    });
+
+    // 添加签名位
+    $('btnAddSig').addEventListener('click', function () {
+      if (selectedEls.length !== 1) { toast('签名位请选择一个元素', 'err'); return; }
+      tpl.sigs.push({
+        id: 's' + Date.now() + Math.floor(Math.random() * 1000),
+        elId: selectedEls[0],
+        role: $('sigRole').value,
+        lockId: 'AUTO'
+      });
+      selectedEls = [];
+      saveTpl();
+      renderConfig();
+      renderRun();
+      toast('已添加签名位，可在签名项中指定锁定项', 'ok');
+    });
+
+    // 字段键值对：先标签、后值
+    $('btnAddField').addEventListener('click', function () {
+      if (selectedEls.length !== 2) { toast('请先选标签元素，再选值元素（共 2 个）', 'err'); return; }
+      var box = $('docPreview');
+      var keyEl = box.querySelector('[data-el="' + selectedEls[0] + '"]');
+      var valEl = box.querySelector('[data-el="' + selectedEls[1] + '"]');
+      if (!keyEl || !valEl) { toast('元素已失效，请重新选择', 'err'); return; }
+      var key = (keyEl.innerText || '')
+        .replace(/\s+/g, '')
+        .replace(/[：:]+$/, '')
+        .slice(0, 30)
+        .trim();
+      if (!key) {
+        key = prompt('未识别到标签文字，请输入 key（如 批号）');
+        if (!key) return;
+        key = key.trim();
+      }
+      // 允许重复 key：同一 key 可出现多次（如两张表都有「批号」）
+      tpl.fields.push({
+        id: 'f' + Date.now() + Math.floor(Math.random() * 1000),
+        key: key,
+        name: key,
+        keyElId: selectedEls[0],
+        valueElId: selectedEls[1]
+      });
+      selectedEls = [];
+      saveTpl();
+      renderConfig();
+      renderRun();
+      toast('已添加键值对：' + key, 'ok');
+    });
+
+    // 创建锁定项（当前多选元素）
+    $('btnMakeLock').addEventListener('click', function () {      if (!selectedEls.length) return;
+      var name = prompt('锁定项名称', '锁定区 ' + (tpl.locks.length + 1));
+      if (name === null) return;
+      tpl.locks.push({
+        id: 'L' + Date.now(),
+        name: name.trim() || ('锁定区 ' + (tpl.locks.length + 1)),
+        els: selectedEls.slice()
+      });
+      selectedEls = [];
+      saveTpl();
+      renderConfig();
+      renderRun();
+      toast('已创建锁定项', 'ok');
+    });
+
+    // 把所在表格加入当前选择
+    $('btnPickTable').addEventListener('click', function () {
+      var box = $('docPreview');
+      var el = box.querySelector('[data-el="' + selectedEls[0] + '"]');
+      if (!el) return;
+      var table = el.closest('table');
+      if (!table) { toast('当前元素不在表格内', 'err'); return; }
+      var id = table.getAttribute('data-el');
+      if (id && selectedEls.indexOf(id) < 0) selectedEls.push(id);
+      paintSelection(box);
+    });
+
+    $('btnClearSel').addEventListener('click', function () {
+      selectedEls = [];
+      paintSelection($('docPreview'));
+    });
+
+    // 清空标记
+    $('btnClearCfg').addEventListener('click', function () {
+      if (!confirm('清空所有签名位与锁定项？')) return;
+      tpl.sigs = [];
+      tpl.locks = [];
+      saveTpl();
+      renderConfig();
+      renderRun();
+    });
+
+    // 发布
+    $('btnPublish').addEventListener('click', function () {
+      if (!tpl.sigs.length) { toast('请先标记至少一个签名位', 'err'); return; }
+      if (Object.keys(state.signed).length && !confirm('发布后签署数据会重置，继续？')) return;
+      state = { docHtml: '', signed: {}, locked: false };
+      saveRun();
+      saveTpl();
+      switchTab('run');
+      renderRun();
+      toast('模板已发布', 'ok');
+    });
+
+    $('btnSaveWord').addEventListener('click', saveAsWord);
+
+    // 重新选择文件
+    $('btnNewFile').addEventListener('click', function () {
+      if (!confirm('重新选择文件会清空当前配置，继续？')) return;
+      tpl = null; state = { docHtml: '', signed: {}, locked: false };
+      currentDocxBytes = null; currentDocHash = '';
+      saveTpl(); saveRun();
+      $('stepUpload').hidden = false;
+      $('stepWork').hidden = true;
+      $('uploadHint').textContent = '建议使用 Word / WPS 保存的 .docx（旧版 .doc 请先另存为 .docx）';
+    });
+
+    // 页签
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs [data-tab]'), function (b) {
+      b.addEventListener('click', function () { switchTab(b.getAttribute('data-tab')); });
+    });
+
+    // 运行页
+    $('docRun').addEventListener('click', function (e) {
+      var slot = e.target.closest('[data-sig]');
+      if (slot) { openSign(slot.getAttribute('data-sig')); }
+    });
+    $('docRun').addEventListener('input', function () {
+      clearTimeout(init._t);
+      init._t = setTimeout(function () {
+        var box = $('docRun');
+        var clone = box.cloneNode(true);
+        Array.prototype.forEach.call(clone.querySelectorAll('.slot, .sig-inline'), function (s) { s.remove(); });
+        Array.prototype.forEach.call(clone.querySelectorAll('.lock-hint'), function (n) { n.classList.remove('lock-hint'); });
+        state.docHtml = clone.innerHTML;
+        saveRun();
+        renderFieldExtract();
+      }, 600);
+    });
+    $('btnPrint').addEventListener('click', function () {
+      if (!confirm('打印设置建议：\n1. 纸张：A4（横向文档会自动横向）\n2. 边距：无\n3. 页眉和页脚：关闭\n\n点“确定”进入打印预览')) return;
+      setTimeout(function () { window.print(); }, 60);
+    });
+    $('btnResetRun').addEventListener('click', function () {
+      if (!confirm('重置签署与填写内容？')) return;
+      state = { docHtml: '', signed: {}, locked: false };
+      saveRun();
+      renderRun();
+      toast('已重置');
+    });
+    $('btnVerify').addEventListener('click', function () {
+      if (!tpl.sigs.length) { toast('尚未配置签名位', 'err'); return; }
+      var signed = Object.keys(state.signed).length;
+      if (signed === 0) { toast('还没有签名', 'err'); return; }
+      if (signed < tpl.sigs.length) { toast('还有未完成的签名位（' + signed + '/' + tpl.sigs.length + '）', 'err'); return; }
+      toast('验签通过：' + signed + ' 条签名均有效', 'ok');
+    });
+
+    // 复制字段 JSON（重复 key 自动合并为数组）
+    $('btnCopyFields').addEventListener('click', function () {
+      if (!tpl.fields.length) { toast('尚未配置字段', 'err'); return; }
+      var obj = {};
+      tpl.fields.forEach(function (f) {
+        var v = fieldValue(f.valueElId, $('docRun'));
+        if (!(f.key in obj)) obj[f.key] = v;
+        else if (Array.isArray(obj[f.key])) obj[f.key].push(v);
+        else obj[f.key] = [obj[f.key], v];
+      });
+      var text = JSON.stringify(obj, null, 2);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          function () { toast('已复制字段 JSON', 'ok'); },
+          function () { prompt('字段 JSON', text); }
+        );
+      } else {
+        prompt('字段 JSON', text);
+      }
+    });
+
+    // 弹窗
+    $('btnCloseSign').addEventListener('click', closeSign);
+    $('btnCancelSign').addEventListener('click', closeSign);
+    $('btnConfirmSign').addEventListener('click', doSign);
+    $('signPassword').addEventListener('keydown', function (e) { if (e.key === 'Enter') doSign(); });
+    $('signModal').addEventListener('click', function (e) { if (e.target === $('signModal')) closeSign(); });
+  }
+
+  function switchTab(tab) {
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs [data-tab]'), function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+    });
+    $('paneConfig').hidden = tab !== 'config';
+    $('paneRun').hidden = tab !== 'run';
+    if (tab === 'run') { renderRun(); }
+    refreshRunStatus();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
