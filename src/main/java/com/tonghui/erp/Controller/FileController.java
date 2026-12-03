@@ -21,6 +21,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 
 /**
@@ -147,6 +150,12 @@ public class FileController extends BaseController {
      */
     @Autowired
     private BusinessFileService businessFileService;
+
+    /**
+     * 文件存储服务（覆盖内容时计算 MD5 等）
+     */
+    @Autowired
+    private com.tonghui.erp.Service.FileStorageService fileStorageService;
 
     // region 按业务路径上传
     // ===================================
@@ -427,6 +436,44 @@ public class FileController extends BaseController {
      *   "timestamp": 1719734400000
      * }
      */
+    /**
+     * 覆盖已有文件内容（保持 fileId 不变）
+     * <p>用于 Word 在线编辑保存，避免每次保存生成新附件。</p>
+     *
+     * 示例请求：
+     * PUT /api/files/883/content
+     * Content-Type: multipart/form-data
+     * file: 修改后的.docx
+     *
+     * @param id   文件ID
+     * @param file 新文件内容
+     * @return 更新后的文件信息
+     */
+    @PutMapping("/{id}/content")
+    public ApiResponse<FileInfo> overwriteContent(@PathVariable Long id,
+                                                  @RequestParam("file") MultipartFile file) {
+        try {
+            FileInfo info = fileInfoService.getById(id);
+            if (info == null) {
+                return ApiResponse.notFound("文件不存在：" + id);
+            }
+            if (file == null || file.isEmpty()) {
+                return ApiResponse.badRequest("文件内容不能为空");
+            }
+            Path path = Path.of(info.getFilePath());
+            Files.createDirectories(path.getParent());
+            Files.copy(file.getInputStream(), path, StandardCopyOption.REPLACE_EXISTING);
+
+            info.setFileSize(file.getSize());
+            info.setContentType(file.getContentType());
+            info.setFileMd5(fileStorageService.calculateMD5(file));
+            fileInfoService.updateById(info);
+            return success(info, "文件已更新");
+        } catch (Exception ex) {
+            return exception(ex, "覆盖文件内容");
+        }
+    }
+
     @GetMapping("/info/{id}")
     public ApiResponse<FileInfo> getFileInfo(@PathVariable Long id) {
         try {
