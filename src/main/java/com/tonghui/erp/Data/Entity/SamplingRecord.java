@@ -46,6 +46,12 @@ public class SamplingRecord extends AuditEntity {
     private String relatedPlanCode;
 
     /**
+     * 关联生产任务ID（取样所属批次工单；手工取样未关联工单时为空）
+     */
+    @TableField(value = "work_order_id")
+    private Long workOrderId;
+
+    /**
      * 被检对象名称（物料/制剂名称）
      */
     @TableField(value = "object_name")
