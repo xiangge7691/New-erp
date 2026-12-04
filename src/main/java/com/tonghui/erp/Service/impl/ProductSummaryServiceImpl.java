@@ -6,6 +6,7 @@ import com.tonghui.erp.Common.Dto.PagedResult;
 import com.tonghui.erp.Common.Dto.QualityPages.BatchContext;
 import com.tonghui.erp.Common.Dto.QualityPages.ProductSummaryDtos;
 import com.tonghui.erp.Common.utils.AcceptanceStatusPolicy;
+import com.tonghui.erp.Common.utils.FinishedGoodsUnitResolver;
 import com.tonghui.erp.Common.utils.MaterialSourcePolicy;
 import com.tonghui.erp.Common.utils.WorkOrderStatusPolicy;
 import com.tonghui.erp.Data.Entity.AcceptanceDetail;
@@ -100,6 +101,8 @@ public class ProductSummaryServiceImpl implements ProductSummaryService {
     private FileRequirementService fileRequirementService;
     @Autowired
     private FileInfoService fileInfoService;
+    @Autowired
+    private FinishedGoodsUnitResolver finishedGoodsUnitResolver;
 
     // region 列表
     // ===================================
@@ -412,7 +415,7 @@ public class ProductSummaryServiceImpl implements ProductSummaryService {
         doc.setOperator(plan.getProductionUnit());
         addField(doc, "计划名称", plan.getPlanName());
         addField(doc, "品种", plan.getPreparationName());
-        addField(doc, "批量", qtyText(plan.getPlanQuantity(), plan.getUnitName()));
+        addField(doc, "批量", qtyText(plan.getPlanQuantity(), finishedGoodsUnitResolver.resolve(plan.getPreparationId())));
         addField(doc, "计划生产", timeText(plan.getPlanProductionTime()));
         addField(doc, "计划开始", timeText(plan.getProductionStartTime()));
         addField(doc, "计划结束", timeText(plan.getProductionEndTime()));
@@ -518,8 +521,8 @@ public class ProductSummaryServiceImpl implements ProductSummaryService {
         dto.setPreparationCode(plan.getPreparationCode());
         dto.setPreparationName(plan.getPreparationName());
         dto.setSpec(preparation == null ? null : preparation.getSpec());
-        dto.setUnitName(StringUtils.hasText(plan.getUnitName()) ? plan.getUnitName()
-                : (preparation == null ? "" : preparation.getUnitName()));
+        // 生产计划 unit_name 存的是制剂所属单位（医院），成品计量单位取包装工序配置的单位
+        dto.setUnitName(finishedGoodsUnitResolver.resolve(plan.getPreparationId()));
         dto.setBatchNo(null);
         dto.setPlanQty(plan.getPlanQuantity());
         dto.setFinishedQty(plan.getFinishedQuantity());
@@ -1280,7 +1283,7 @@ public class ProductSummaryServiceImpl implements ProductSummaryService {
         addField(doc, "品种", plan.getPreparationName());
         addField(doc, "规格", ctx.getPreparation() == null ? null : ctx.getPreparation().getSpec());
         addField(doc, "批号", ctx.getWorkOrder() == null ? null : ctx.getWorkOrder().getBatchNumber());
-        addField(doc, "批量", qtyText(plan.getPlanQuantity(), plan.getUnitName()));
+        addField(doc, "批量", qtyText(plan.getPlanQuantity(), finishedGoodsUnitResolver.resolve(plan.getPreparationId())));
         addField(doc, "计划生产", timeText(plan.getPlanProductionTime()));
         addField(doc, "计划开始", timeText(plan.getProductionStartTime()));
         addField(doc, "计划结束", timeText(plan.getProductionEndTime()));
@@ -2744,9 +2747,11 @@ public class ProductSummaryServiceImpl implements ProductSummaryService {
     }
 
     private String unitName(BatchContext ctx) {
-        if (ctx.getPlan() != null && StringUtils.hasText(ctx.getPlan().getUnitName())) return ctx.getPlan().getUnitName();
-        if (ctx.getPreparation() != null && StringUtils.hasText(ctx.getPreparation().getUnitName())) return ctx.getPreparation().getUnitName();
-        return "";
+        // 计划/制剂的 unit_name 都是委托单位（医院），成品计量单位取包装工序配置的单位
+        Long preparationId = ctx.getPreparation() != null ? ctx.getPreparation().getPreparationId()
+                : ctx.getPlan() == null ? null : ctx.getPlan().getPreparationId();
+        String unitName = finishedGoodsUnitResolver.resolve(preparationId);
+        return unitName != null ? unitName : "";
     }
 
     private LocalDate parseDate(String value) {

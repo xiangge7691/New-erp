@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.tonghui.erp.Common.Dto.PagedResult;
 import com.tonghui.erp.Common.Dto.Stock.StockInWithDetailsDto;
+import com.tonghui.erp.Common.utils.FinishedGoodsUnitResolver;
 import com.tonghui.erp.Common.utils.StockInDetailMergeUtils;
 import com.tonghui.erp.Data.Entity.AcceptanceOrder;
 import com.tonghui.erp.Data.Entity.Preparation;
@@ -87,8 +88,11 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
     /** 生产计划数据访问层，成品入库草稿补充计划号/计划标题 */
     private final ProductionPlanMapper productionPlanMapper;
 
-    /** 制剂数据访问层，成品入库草稿补充制剂单位 */
+    /** 制剂数据访问层，成品入库草稿补充制剂信息 */
     private final PreparationMapper preparationMapper;
+
+    /** 成品计量单位解析工具，取包装工序配置的计量单位 */
+    private final FinishedGoodsUnitResolver finishedGoodsUnitResolver;
 
     /**
      * 构造函数注入依赖
@@ -104,6 +108,7 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
      * @param workOrderMapper     工单数据访问层
      * @param productionPlanMapper 生产计划数据访问层
      * @param preparationMapper   制剂数据访问层
+     * @param finishedGoodsUnitResolver 成品计量单位解析工具
      */
     @Autowired
     public StockInServiceImpl(StockInMapper stockInMapper,
@@ -116,7 +121,8 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
                               WorkOrderService workOrderService,
                               WorkOrderMapper workOrderMapper,
                               ProductionPlanMapper productionPlanMapper,
-                              PreparationMapper preparationMapper) {
+                              PreparationMapper preparationMapper,
+                              FinishedGoodsUnitResolver finishedGoodsUnitResolver) {
         this.stockInMapper = stockInMapper;
         this.stockInDetailMapper = stockInDetailMapper;
         this.sequenceService = sequenceService;
@@ -128,6 +134,7 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
         this.workOrderMapper = workOrderMapper;
         this.productionPlanMapper = productionPlanMapper;
         this.preparationMapper = preparationMapper;
+        this.finishedGoodsUnitResolver = finishedGoodsUnitResolver;
     }
 
     // endregion
@@ -276,11 +283,11 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
         detail.setItemCode(workOrder.getPreparationCode());
         detail.setItemName(workOrder.getPreparationName());
         detail.setCategoryName("成品");
-        if (preparation != null && StringUtils.hasText(preparation.getUnitName())) {
-            detail.setUnitName(preparation.getUnitName());
-        } else if (plan != null) {
-            detail.setUnitName(plan.getUnitName());
-        }
+        // 成品计量单位取工序模板「包装」工序配置的单位；
+        // preparation.unit_name / production_plan.unit_name 存的是委托单位（医院名称），不能作为计量单位
+        detail.setUnitName(finishedGoodsUnitResolver.resolve(
+                workOrder.getPreparationId() != null ? workOrder.getPreparationId()
+                        : preparation == null ? null : preparation.getPreparationId()));
         detail.setBatchNumber(workOrder.getBatchNumber());
         detail.setProductionDate(resolveProductionDate(workOrder, plan));
         detail.setQuantity(quantity);
