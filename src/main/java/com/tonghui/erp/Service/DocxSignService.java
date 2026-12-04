@@ -165,7 +165,8 @@ public class DocxSignService {
             if (!DocxLockHelper.hasBookmark(doc, bookmark)) {
                 throw new IllegalArgumentException("文档中未找到签名书签：" + bookmark);
             }
-            insertSignatureImage(doc, bookmark, image, contentType);
+            insertSignatureImage(doc, bookmark, image, contentType,
+                    profile.getImageWidth(), profile.getImageHeight());
             lockTag = resolveLockTag(doc, fileId, bookmark);
             if (lockTag != null && !DocxLockHelper.setLock(doc, lockTag, true)) {
                 throw new IllegalArgumentException("绑定锁定区不存在：" + lockTag);
@@ -202,22 +203,32 @@ public class DocxSignService {
      * <p>
      * 图片 run 先创建在临时段落中，再移动到书签结束标记之前，
      * 保证图片落在签名位书签范围内（后续撤图可精确定位）。
+     * 图片宽度按所在表格单元格宽度自适应，避免撑出签名格压住相邻签名位。
      * </p>
      *
-     * @param doc         文档
-     * @param bookmark    书签名
-     * @param image       签名图片字节
-     * @param contentType 图片类型
+     * @param doc          文档
+     * @param bookmark     书签名
+     * @param image        签名图片字节
+     * @param contentType  图片类型
+     * @param imageWidth   签名图原始宽（像素，可为空）
+     * @param imageHeight  签名图原始高（像素，可为空）
      */
     private void insertSignatureImage(XWPFDocument doc, String bookmark,
-                                      byte[] image, String contentType) throws Exception {
+                                      byte[] image, String contentType,
+                                      Integer imageWidth, Integer imageHeight) throws Exception {
+        double widthPt = computeSignatureWidthPt(doc, bookmark);
+        double ratio = imageWidth != null && imageWidth > 0 && imageHeight != null && imageHeight > 0
+                ? (double) imageHeight / imageWidth
+                : 0.30d;
+        double heightPt = widthPt * ratio;
+
         XWPFParagraph holder = doc.createParagraph();
         XWPFRun run = holder.createRun();
         int type = contentType != null && contentType.toLowerCase().contains("jpeg")
                 ? Document.PICTURE_TYPE_JPEG : Document.PICTURE_TYPE_PNG;
         try {
             run.addPicture(new ByteArrayInputStream(image), type, "signature.png",
-                    Units.toEMU(90), Units.toEMU(36));
+                    Units.toEMU(widthPt), Units.toEMU(heightPt));
         } catch (Exception ex) {
             removeParagraph(doc, holder);
             throw new IllegalStateException("插入签名图片失败", ex);
@@ -232,6 +243,26 @@ public class DocxSignService {
             from.moveXml(to);
         }
         removeParagraph(doc, holder);
+    }
+
+    /**
+     * 计算签名图片显示宽度
+     * <p>
+     * 默认 90 磅；签名位在表格单元格内时按单元格宽度收缩，
+     * 预留左右边距，最小保留 30 磅保证可辨认。
+     * </p>
+     *
+     * @param doc      文档
+     * @param bookmark 书签名
+     * @return 显示宽度（磅）
+     */
+    private double computeSignatureWidthPt(XWPFDocument doc, String bookmark) {
+        double maxWidth = 90d;
+        Double cellWidth = DocxLockHelper.findTableCellWidthPoints(doc, bookmark);
+        if (cellWidth != null && cellWidth > 0) {
+            maxWidth = Math.min(maxWidth, cellWidth - 6d);
+        }
+        return Math.max(30d, maxWidth);
     }
 
     /**

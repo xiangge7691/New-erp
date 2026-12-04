@@ -46,6 +46,24 @@ public final class DocxLockHelper {
             "declare namespace w='" + W_NS + "' .//w:bookmarkStart";
 
     /**
+     * 单元格宽度 XPath
+     */
+    private static final String CELL_WIDTH_XPATH =
+            "declare namespace w='" + W_NS + "' ./w:tcPr/w:tcW";
+
+    /**
+     * 单元格跨列数 XPath
+     */
+    private static final String CELL_GRID_SPAN_XPATH =
+            "declare namespace w='" + W_NS + "' ./w:tcPr/w:gridSpan";
+
+    /**
+     * 表格列宽 XPath
+     */
+    private static final String GRID_COL_XPATH =
+            "declare namespace w='" + W_NS + "' ./w:tblGrid/w:gridCol";
+
+    /**
      * 书签结束标记的 XPath
      */
     private static final String BOOKMARK_END_XPATH =
@@ -160,6 +178,33 @@ public final class DocxLockHelper {
      */
     public static boolean hasBookmark(XWPFDocument doc, String bookmarkName) {
         return findBookmarkStart(doc, bookmarkName) != null;
+    }
+
+    /**
+     * 查询签名位所在表格单元格的可用宽度（单位：磅）
+     * <p>
+     * 优先读取单元格 w:tcW；自动宽度时退回到 w:tblGrid 对应列宽。
+     * 书签不在表格内时返回 null，调用方使用默认图片宽度。
+     * </p>
+     *
+     * @param doc          docx 文档
+     * @param bookmarkName 书签名
+     * @return 单元格宽度（磅）；无法确定时返回 null
+     */
+    public static Double findTableCellWidthPoints(XWPFDocument doc, String bookmarkName) {
+        XmlObject start = findBookmarkStart(doc, bookmarkName);
+        if (start == null) {
+            return null;
+        }
+        XmlObject cell = ancestor(start, "tc");
+        if (cell == null) {
+            return null;
+        }
+        Double explicit = explicitCellWidthPoints(cell);
+        if (explicit != null) {
+            return explicit;
+        }
+        return gridColumnWidthPoints(cell);
     }
 
     /**
@@ -283,6 +328,109 @@ public final class DocxLockHelper {
             return ((CTSdtCell) sdt).getSdtPr();
         }
         return null;
+    }
+
+    /**
+     * 向上查找指定本地名的 WordprocessingML 祖先元素
+     *
+     * @param element   起始元素
+     * @param localName 祖先本地名（如 tc/tbl）
+     * @return 祖先元素；不存在时返回 null
+     */
+    private static XmlObject ancestor(XmlObject element, String localName) {
+        try (XmlCursor cursor = element.newCursor()) {
+            while (cursor.toParent()) {
+                QName name = cursor.getName();
+                if (name != null
+                        && W_NS.equals(name.getNamespaceURI())
+                        && localName.equals(name.getLocalPart())) {
+                    return cursor.getObject();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 读取单元格显式宽度（w:tcW，dxa）
+     *
+     * @param cell 单元格元素
+     * @return 宽度（磅）；非固定宽度时返回 null
+     */
+    private static Double explicitCellWidthPoints(XmlObject cell) {
+        XmlObject[] widths = cell.selectPath(CELL_WIDTH_XPATH);
+        if (widths.length == 0) {
+            return null;
+        }
+        String type = attribute(widths[0], "type");
+        String width = attribute(widths[0], "w");
+        if (width == null || (type != null && !"dxa".equalsIgnoreCase(type))) {
+            return null;
+        }
+        try {
+            double twips = Double.parseDouble(width);
+            return twips > 0 ? twips / 20.0 : null;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    /**
+     * 按表格列宽读取单元格宽度
+     *
+     * @param cell 单元格元素
+     * @return 宽度（磅）；无法确定时返回 null
+     */
+    private static Double gridColumnWidthPoints(XmlObject cell) {
+        int index = 0;
+        try (XmlCursor cursor = cell.newCursor()) {
+            while (cursor.toPrevSibling()) {
+                QName name = cursor.getName();
+                if (name != null
+                        && W_NS.equals(name.getNamespaceURI())
+                        && "tc".equals(name.getLocalPart())) {
+                    index += gridSpan(cursor.getObject());
+                }
+            }
+        }
+        int span = gridSpan(cell);
+        XmlObject table = ancestor(cell, "tbl");
+        if (table == null) {
+            return null;
+        }
+        XmlObject[] columns = table.selectPath(GRID_COL_XPATH);
+        double twips = 0;
+        for (int i = index; i < index + span && i < columns.length; i++) {
+            String width = attribute(columns[i], "w");
+            if (width == null) {
+                continue;
+            }
+            try {
+                twips += Double.parseDouble(width);
+            } catch (NumberFormatException ignored) {
+                // 忽略异常列宽
+            }
+        }
+        return twips > 0 ? twips / 20.0 : null;
+    }
+
+    /**
+     * 读取单元格跨列数
+     *
+     * @param cell 单元格元素
+     * @return 跨列数，默认 1
+     */
+    private static int gridSpan(XmlObject cell) {
+        XmlObject[] spans = cell.selectPath(CELL_GRID_SPAN_XPATH);
+        if (spans.length == 0) {
+            return 1;
+        }
+        String value = attribute(spans[0], "val");
+        try {
+            return Math.max(1, Integer.parseInt(value));
+        } catch (Exception ex) {
+            return 1;
+        }
     }
 
     /**
