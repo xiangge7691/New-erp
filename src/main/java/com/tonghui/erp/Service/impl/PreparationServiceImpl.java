@@ -35,6 +35,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import com.tonghui.erp.Common.utils.FinishedGoodsUnitResolver;
 import com.tonghui.erp.Common.utils.JwtHelper;
 
 import java.util.List;
@@ -80,6 +81,10 @@ public class PreparationServiceImpl extends ServiceImpl<PreparationMapper, Prepa
     /** 业务附件服务（删除制剂时解绑附件关系） */
     @Autowired
     private BusinessFileService businessFileService;
+
+    /** 成品计量单位解析工具，取包装工序配置的计量单位 */
+    @Autowired
+    private FinishedGoodsUnitResolver finishedGoodsUnitResolver;
 
     @Override
     public PagedResult<Preparation> getPreparationList(PageRequestDto pageRequestDto) {
@@ -180,7 +185,9 @@ public class PreparationServiceImpl extends ServiceImpl<PreparationMapper, Prepa
             stock.setItemCode(preparation.getPreparationCode());
             stock.setItemName(preparation.getPreparationName());
             stock.setCategoryName("制剂");
-            stock.setUnitName(preparation.getUnitName() != null ? preparation.getUnitName() : "个");
+            // 成品计量单位取包装工序配置的单位；preparation.unit_name 存的是委托单位（医院），不能当计量单位
+            String unitName = finishedGoodsUnitResolver.resolve(preparation.getPreparationId());
+            stock.setUnitName(unitName != null ? unitName : "个");
             stock.setQuantity(java.math.BigDecimal.ZERO);
             stock.setBatchNumber(batchNumber);
             stock.setProductionDate(today);

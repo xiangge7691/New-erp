@@ -6,6 +6,7 @@ import com.tonghui.erp.Common.Dto.PagedResult;
 import com.tonghui.erp.Common.Dto.QualityPages.BatchContext;
 import com.tonghui.erp.Common.Dto.QualityPages.ReleaseBatchDtos;
 import com.tonghui.erp.Common.utils.EntityUtils;
+import com.tonghui.erp.Common.utils.FinishedGoodsUnitResolver;
 import com.tonghui.erp.Data.Entity.AcceptanceDetail;
 import com.tonghui.erp.Data.Entity.AcceptanceOrder;
 import com.tonghui.erp.Data.Entity.DeviationRecord;
@@ -109,6 +110,8 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
     private WorkOrderService workOrderService;
     @Autowired
     private StockInService stockInService;
+    @Autowired
+    private FinishedGoodsUnitResolver finishedGoodsUnitResolver;
 
     // region 列表
     // ===================================
@@ -1221,13 +1224,11 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
     }
 
     private String unitName(BatchContext ctx) {
-        if (ctx.getPlan() != null && StringUtils.hasText(ctx.getPlan().getUnitName())) {
-            return ctx.getPlan().getUnitName();
-        }
-        if (ctx.getPreparation() != null && StringUtils.hasText(ctx.getPreparation().getUnitName())) {
-            return ctx.getPreparation().getUnitName();
-        }
-        return "";
+        // 计划/制剂的 unit_name 都是委托单位（医院），成品计量单位取包装工序配置的单位
+        Long preparationId = ctx.getPreparation() != null ? ctx.getPreparation().getPreparationId()
+                : ctx.getPlan() == null ? null : ctx.getPlan().getPreparationId();
+        String unitName = finishedGoodsUnitResolver.resolve(preparationId);
+        return unitName != null ? unitName : "";
     }
 
     private LocalDate planDate(BatchContext ctx) {
