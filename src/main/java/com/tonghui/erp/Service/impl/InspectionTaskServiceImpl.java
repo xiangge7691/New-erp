@@ -876,6 +876,8 @@ public class InspectionTaskServiceImpl extends ServiceImpl<InspectionTaskMapper,
         SamplingRecord entity = new SamplingRecord();
         entity.setSamplingCode(StringUtils.hasText(request.getSamplingCode()) ? request.getSamplingCode() : samplingRecordService.generateCode());
         entity.setRelatedPlanCode(plan == null ? null : plan.getPlanCode());
+        // 记录取样所属工单，批次详情按工单取取样记录，避免同批号跨品种串单
+        entity.setWorkOrderId(task.getWorkOrderId());
         entity.setObjectName(task.getObjectName());
         entity.setItemCategory(task.getItemCategory());
         entity.setBatchNo(task.getBatchNo());

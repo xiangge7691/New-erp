@@ -220,6 +220,8 @@ public class SamplingRecordController extends BaseController {
      *   samplingTime      取样时间（必填）
      * 其他说明：
      *   samplingCode 为空时系统自动生成（格式QY-YYYYMMDD-NNN），亦可手动传入，须唯一
+     *   workOrderId 选填：手工新增未传时，系统按「被检对象名称 + 批号」匹配唯一生产任务自动补全；
+     *     生产原料不关联生产任务
      *   以下字段选填：relatedPlanCode、spec、samplingCount、samplingMethod、remark
      *
      * @param record 取样记录信息（编号为空时系统自动生成）
@@ -239,6 +241,11 @@ public class SamplingRecordController extends BaseController {
                 }
             } else {
                 record.setSamplingCode(samplingRecordService.generateCode());
+            }
+            // 未指定工单时按品种+批号补全唯一的工单归属，避免批次详情按批号误关联
+            if (record.getWorkOrderId() == null) {
+                record.setWorkOrderId(samplingRecordService.resolveWorkOrderId(
+                        record.getObjectName(), record.getBatchNo(), record.getItemCategory()));
             }
             record.setCreatedTime(LocalDateTime.now());
             record.setIsDeleted(0);

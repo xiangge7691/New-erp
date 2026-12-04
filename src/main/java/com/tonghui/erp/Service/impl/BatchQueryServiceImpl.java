@@ -173,7 +173,11 @@ public class BatchQueryServiceImpl implements BatchQueryService {
         Preparation preparation = plan.getPreparationId() == null ? null : preparationService.getById(plan.getPreparationId());
         ctx.setPreparation(preparation);
 
-        Long planId = plan.getId() == null ? null : plan.getId().longValue();
+        // 同 load：三元分支含基本类型 long 时会把 null 拆箱，计划ID为空直接赋 null
+        Long planId = null;
+        if (plan.getId() != null) {
+            planId = plan.getId().longValue();
+        }
         String planNumber = plan.getPlanNumber();
 
         // 未下达工单的计划仍需展示采购、验收入库节点
@@ -206,8 +210,11 @@ public class BatchQueryServiceImpl implements BatchQueryService {
         ctx.setPreparation(preparation);
 
         String planNumber = plan == null ? workOrder.getPlanNumber() : plan.getPlanNumber();
-        Long planId = plan == null ? workOrder.getPlanId() == null ? null : workOrder.getPlanId().longValue()
-                : plan.getId().longValue();
+        // 不能写成三元表达式：分支含基本类型 long 时会把另一支的 null 强制拆箱导致空指针
+        Long planId = workOrder.getPlanId();
+        if (plan != null && plan.getId() != null) {
+            planId = plan.getId().longValue();
+        }
 
         // 采购与明细
         loadPurchases(ctx, planId, planNumber);
@@ -252,7 +259,8 @@ public class BatchQueryServiceImpl implements BatchQueryService {
         // 检验
         ctx.setRequests(inspectionRequestService.list(new QueryWrapper<InspectionRequest>()
                 .eq("work_order_id", workOrder.getWorkOrderId())));
-        // 取样记录：成品可按批号匹配，中间品取样单批号为空，需补充本工单检验任务关联的取样单
+        // 取样记录：以工单归属（work_order_id）为准；迁移前的历史记录按本工单检验任务
+        // 关联或「批号+品种」兜底。批号在不同品种间可重复，不能单独作为批次归属条件
         List<Long> taskSamplingIds = inspectionTaskService.list(new QueryWrapper<InspectionTask>()
                         .select("sampling_ref_id")
                         .eq("work_order_id", workOrder.getWorkOrderId())
@@ -263,24 +271,21 @@ public class BatchQueryServiceImpl implements BatchQueryService {
                 .distinct()
                 .collect(Collectors.toList());
         boolean hasBatchNo = StringUtils.hasText(workOrder.getBatchNumber());
-        if (hasBatchNo || !taskSamplingIds.isEmpty()) {
-            QueryWrapper<SamplingRecord> samplingWrapper = new QueryWrapper<>();
-            samplingWrapper.and(w -> {
-                if (hasBatchNo) {
-                    w.eq("batch_no", workOrder.getBatchNumber());
-                }
-                if (!taskSamplingIds.isEmpty()) {
-                    if (hasBatchNo) {
-                        w.or();
-                    }
-                    w.in("id", taskSamplingIds);
-                }
-            });
-            samplingWrapper.orderByDesc("created_time", "id");
-            ctx.setSamplings(samplingRecordService.list(samplingWrapper));
-        } else {
-            ctx.setSamplings(Collections.emptyList());
-        }
+        boolean hasPreparationName = StringUtils.hasText(workOrder.getPreparationName());
+        QueryWrapper<SamplingRecord> samplingWrapper = new QueryWrapper<>();
+        samplingWrapper.and(w -> {
+            w.eq("work_order_id", workOrder.getWorkOrderId());
+            if (!taskSamplingIds.isEmpty()) {
+                w.or(legacyTask -> legacyTask.isNull("work_order_id").in("id", taskSamplingIds));
+            }
+            if (hasBatchNo && hasPreparationName) {
+                w.or(legacyBatch -> legacyBatch.isNull("work_order_id")
+                        .eq("batch_no", workOrder.getBatchNumber())
+                        .eq("object_name", workOrder.getPreparationName()));
+            }
+        });
+        samplingWrapper.orderByDesc("created_time", "id");
+        ctx.setSamplings(samplingRecordService.list(samplingWrapper));
         ctx.setInspections(inspectionRecordService.list(new QueryWrapper<InspectionRecord>()
                 .eq("work_order_id", workOrder.getWorkOrderId())
                 .orderByDesc("created_time", "id")));
