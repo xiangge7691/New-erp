@@ -337,8 +337,17 @@ public class WorkOrderProcessExecution extends AuditEntity {
 
     /**
      * 实际参与人（不映射数据库）
+     * <p>尚未登记实际参与人时，查询接口会以排产参与人兜底填充，见 participantsFromPlan</p>
      */
     @TableField(exist = false)
     private java.util.List<WorkOrderProcessExecutionParticipant> participants;
+
+    /**
+     * 参与人是否来自排产兜底（不映射数据库）
+     * <p>true 表示该行尚未登记实际参与人，participants 为排产人员，仅供展示与默认值使用；
+     * false 表示为已登记的实际参与人。</p>
+     */
+    @TableField(exist = false)
+    private Boolean participantsFromPlan;
 
 }

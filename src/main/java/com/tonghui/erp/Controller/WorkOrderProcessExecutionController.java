@@ -40,8 +40,12 @@ public class WorkOrderProcessExecutionController extends BaseController {
      * 每条记录除执行信息外，还返回关联的制剂工序模版ID（templateId），
      * 按工单制剂+工序类型+工序顺序匹配，无匹配模版时为null。
      *
+     * 尚未登记实际参与人的执行行，participants 会以工序排产人员兜底返回（排产保存后、
+     * 实际生产登记前即可看到排产安排的人员），并置 participantsFromPlan=true；
+     * 一旦登记了实际参与人，则以实际参与人为准，participantsFromPlan=false。
+     *
      * @param workOrderId 工单ID
-     * @return 工序执行记录列表（含工序类型名称、房间名称、设备名称、模版ID等关联字段）
+     * @return 工序执行记录列表（含工序类型名称、房间名称、设备名称、模版ID、参与人等关联字段）
      */
     @GetMapping("/by-work-order/{workOrderId}")
     public ApiResponse<List<WorkOrderProcessExecution>> getByWorkOrderId(@PathVariable Long workOrderId) {

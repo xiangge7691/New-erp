@@ -333,6 +333,8 @@ export interface ProcessExecution {
   completedTime?: string | null
   remark?: string
   participants?: ExecutionParticipant[]
+  /** 参与人是否来自排产兜底：true=尚未登记实际参与人，participants 为排产人员 */
+  participantsFromPlan?: boolean
   /* 关联显示字段（后端返回，不用提交） */
   workOrderCode?: string
   preparationName?: string
@@ -547,6 +549,7 @@ export interface CoefficientVersionDetail {
 ### 5.2 关键交互
 
 1. 加载 `GET /api/work-order-process-execution/by-work-order/{id}`。
+   - 尚未登记实际参与人的行，`participants` 返回排产人员兜底，`participantsFromPlan=true`；登记实际参与人后以实际为准。
 2. 编辑实际起止、实际数量（`processQty`）、设备、房间、参与人。
 3. 保存 `POST /batch?workOrderId={id}`：
    - 参与人数量合计不等于 `processQty` 时后端 400，前端在保存前用红色“数量不平”提示阻断。

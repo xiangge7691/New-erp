@@ -17,6 +17,7 @@ import com.tonghui.erp.Data.Entity.WorkOrderProcessExecution;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessExecutionParticipant;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessPlan;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessPlanBatch;
+import com.tonghui.erp.Data.Entity.WorkOrderProcessPlanParticipant;
 import com.tonghui.erp.Data.mapper.PerformanceRecordMapper;
 import com.tonghui.erp.Data.mapper.PreparationProcessTemplateMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderMapper;
@@ -24,6 +25,7 @@ import com.tonghui.erp.Data.mapper.WorkOrderProcessExecutionMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessExecutionParticipantMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanBatchMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanMapper;
+import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanParticipantMapper;
 import com.tonghui.erp.Service.BusinessFileService;
 import com.tonghui.erp.Service.PerformanceGenerationService;
 import com.tonghui.erp.Service.WorkOrderProcessExecutionService;
@@ -79,6 +81,10 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
     @Autowired
     private WorkOrderProcessPlanMapper planMapper;
 
+    /** 排产计划参与人 Mapper（未登记实际参与人时兜底展示排产人员） */
+    @Autowired
+    private WorkOrderProcessPlanParticipantMapper planParticipantMapper;
+
     /** 绩效记录 Mapper */
     @Autowired
     private PerformanceRecordMapper performanceRecordMapper;
@@ -108,6 +114,8 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
 
     /**
      * 根据工单ID查询工序执行记录（含实际参与人）
+     * <p>尚未登记实际参与人的执行行，用排产人员兜底填充 participants，
+     * 并置 participantsFromPlan=true，便于生产前查看排产安排的人员。</p>
      *
      * @param workOrderId 工单ID
      * @return 工序执行记录列表
@@ -128,6 +136,7 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
         });
         loadParticipants(executions);
         enrichPlanInfo(executions);
+        fillPlanParticipantsWhenEmpty(executions);
         enrichPerformanceCount(executions);
         return executions;
     }
@@ -169,6 +178,89 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
                 participantMapper.selectByExecutionIdsWithPersonnel(ids).stream()
                         .collect(Collectors.groupingBy(WorkOrderProcessExecutionParticipant::getExecutionId));
         executions.forEach(e -> e.setParticipants(map.getOrDefault(e.getId(), List.of())));
+    }
+
+    /**
+     * 用排产人员兜底填充尚未登记实际参与人的执行行
+     * <p>
+     * 工序排产保存后、实际生产登记前，执行行的实际参与人为空。为避免把排产人员写入实际
+     * 参与人表造成计划/实际混淆（且排产后续改人无法同步），这里只在查询时联合排产参与人：
+     * 已有实际参与人时以实际为准；否则按「批次参与人 → 工序级参与人 → 该计划全部参与人」
+     * 依次兜底，并置 participantsFromPlan=true 供前端识别为排产人员。
+     * </p>
+     *
+     * @param executions 执行记录列表
+     */
+    private void fillPlanParticipantsWhenEmpty(List<WorkOrderProcessExecution> executions) {
+        if (CollectionUtils.isEmpty(executions)) {
+            return;
+        }
+        executions.forEach(e -> e.setParticipantsFromPlan(false));
+        // 仅处理尚未登记实际参与人、且已关联排产计划的执行行
+        List<WorkOrderProcessExecution> targets = executions.stream()
+                .filter(e -> CollectionUtils.isEmpty(e.getParticipants()))
+                .filter(e -> e.getPlanId() != null)
+                .toList();
+        if (targets.isEmpty()) {
+            return;
+        }
+        Set<Long> planIds = targets.stream().map(WorkOrderProcessExecution::getPlanId)
+                .collect(Collectors.toSet());
+        Map<Long, List<WorkOrderProcessPlanParticipant>> planParticipantMap =
+                planParticipantMapper.selectByPlanIdsWithPersonnel(new ArrayList<>(planIds)).stream()
+                        .collect(Collectors.groupingBy(WorkOrderProcessPlanParticipant::getPlanId));
+        for (WorkOrderProcessExecution execution : targets) {
+            List<WorkOrderProcessPlanParticipant> planParticipants =
+                    planParticipantMap.getOrDefault(execution.getPlanId(), List.of());
+            List<WorkOrderProcessPlanParticipant> chosen;
+            if (execution.getPlanBatchId() != null) {
+                // 批次执行行：优先本批次选人，未按批次选人时回退工序级
+                chosen = filterPlanParticipants(planParticipants, execution.getPlanBatchId());
+                if (chosen.isEmpty()) {
+                    chosen = filterPlanParticipants(planParticipants, null);
+                }
+            } else {
+                // 工序级执行行：优先工序级选人；拆批次后只在批次上选人时汇总展示全部人员
+                chosen = filterPlanParticipants(planParticipants, null);
+                if (chosen.isEmpty()) {
+                    chosen = planParticipants;
+                }
+            }
+            // 同一人员可能同时挂在工序级与批次级，按人员档案去重
+            Map<Long, WorkOrderProcessExecutionParticipant> unique = new java.util.LinkedHashMap<>();
+            for (WorkOrderProcessPlanParticipant planParticipant : chosen) {
+                if (planParticipant.getPersonnelId() == null
+                        || unique.containsKey(planParticipant.getPersonnelId())) {
+                    continue;
+                }
+                WorkOrderProcessExecutionParticipant participant = new WorkOrderProcessExecutionParticipant();
+                participant.setExecutionId(execution.getId());
+                participant.setPersonnelId(planParticipant.getPersonnelId());
+                participant.setPersonnelName(planParticipant.getPersonnelName());
+                participant.setIsPrimary(planParticipant.getIsPrimary() == null
+                        ? 0 : planParticipant.getIsPrimary());
+                participant.setRemark(planParticipant.getRemark());
+                unique.put(planParticipant.getPersonnelId(), participant);
+            }
+            if (!unique.isEmpty()) {
+                execution.setParticipants(new ArrayList<>(unique.values()));
+                execution.setParticipantsFromPlan(true);
+            }
+        }
+    }
+
+    /**
+     * 按批次筛选排产参与人
+     *
+     * @param participants 排产参与人列表
+     * @param batchId      批次ID（null 表示工序级参与人）
+     * @return 筛选后的参与人
+     */
+    private List<WorkOrderProcessPlanParticipant> filterPlanParticipants(
+            List<WorkOrderProcessPlanParticipant> participants, Long batchId) {
+        return participants.stream()
+                .filter(p -> batchId == null ? p.getBatchId() == null : batchId.equals(p.getBatchId()))
+                .toList();
     }
 
     /**
