@@ -218,12 +218,13 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
      * <p>
      * 审核放行完成后调用：从工单及其生产计划、制剂主数据预填成品入库信息，
      * 自动选择启用的成品仓库并直接生成“已入库”状态的入库单，同步库存批次与工单入库时间。
-     * 同一工单已存在成品入库单时不再重复创建
+     * 同一工单已存在有效成品入库单（非草稿、非已取消）时不再重复创建，仅补齐工单入库时间；
+     * 已取消的入库单不占用额度，放行时会重新生成
      * </p>
      *
      * @param workOrderId 工单ID
      * @param inDate      入库时间，为空时取当前时间
-     * @return 创建后的入库单；工单不存在或已存在成品入库单时返回 null
+     * @return 创建后的入库单；工单不存在或已存在有效成品入库单时返回 null
      */
     @Override
     @Transactional
@@ -235,11 +236,21 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
         if (workOrder == null) {
             return null;
         }
-        // 同一工单只生成一张成品入库单，重复触发（如多入口放行）时不再创建
-        long existing = count(new QueryWrapper<StockIn>()
+        // 同一工单只生成一张有效成品入库单：草稿/已取消不占用额度，重复触发（如多入口放行）时不再创建
+        List<StockIn> existingStockIns = list(new QueryWrapper<StockIn>()
                 .eq("work_order_id", workOrderId)
-                .eq("in_type", "成品入库"));
-        if (existing > 0) {
+                .eq("in_type", "成品入库")
+                .orderByAsc("in_id"));
+        List<StockIn> effectiveStockIns = existingStockIns.stream()
+                .filter(s -> s.getInStatus() == null
+                        || (!"草稿".equals(s.getInStatus()) && !"已取消".equals(s.getInStatus())))
+                .collect(Collectors.toList());
+        if (!effectiveStockIns.isEmpty()) {
+            // 已有有效入库单时补齐工单入库时间，避免工单状态停留在“已放行”
+            StockIn first = effectiveStockIns.get(0);
+            if (first.getInDate() != null) {
+                workOrderService.syncWorkOrderTime(workOrderId, "inboundTime", first.getInDate());
+            }
             return null;
         }
         // 自动选择启用的成品仓库（排除半成品库）

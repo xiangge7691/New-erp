@@ -11,9 +11,11 @@ import java.util.Set;
  * <p>
  * 集中承载工单当前状态词表、状态推导与“生产完成/在产”判定，避免状态字面量散落在各业务中：
  * <ul>
- *   <li>状态流转：待生产 → 生产中 → 已生产 → 检验中 → 已检验 → 已入库 → 已放行 → 已归档；
- *       实际业务链路为 检验 → 成品入库 → 审核放行 → 成品出库，因此成品入库后通过审核放行会把状态推进到“已放行”</li>
- *   <li>生产视角下成品入库即视为生产完成，审核放行/成品出库属于入库后的后续环节，不计入在产批次</li>
+ *   <li>状态流转：待生产 → 生产中 → 已生产 → 检验中 → 已检验 → 已放行 → 已入库 → 已归档；
+ *       实际业务链路为 检验 → 审核放行 → 成品入库 → 成品出库，审核放行通过后会自动补生成品入库单，
+ *       入库完成后状态推进到“已入库”</li>
+ *   <li>审核放行与成品入库同时有值时，按两个时间字段的先后取较晚的环节（入库时间不早于放行时间时视为已入库）</li>
+ *   <li>成品入库即视为生产完成，成品出库属于入库后的后续环节，不计入在产批次</li>
  *   <li>异常/不合格/作废为终止状态，同样不计入在产批次</li>
  * </ul>
  * </p>
@@ -40,10 +42,10 @@ public final class WorkOrderStatusPolicy {
     /** 已检验（检验完成时间有值） */
     public static final String INSPECTED = "已检验";
 
-    /** 已入库（成品入库时间有值，生产完成） */
+    /** 已入库（成品入库时间有值，审核放行后的后续环节，生产完成） */
     public static final String INBOUND = "已入库";
 
-    /** 已放行（审核放行时间有值，成品入库后的后续环节） */
+    /** 已放行（审核放行时间有值，成品入库之前） */
     public static final String RELEASED = "已放行";
 
     /** 已归档（归档时间有值，终态） */
@@ -68,8 +70,8 @@ public final class WorkOrderStatusPolicy {
             PRODUCED, 2,
             INSPECTING, 3,
             INSPECTED, 4,
-            INBOUND, 5,
-            RELEASED, 6,
+            RELEASED, 5,
+            INBOUND, 6,
             ARCHIVED, 7);
 
     // endregion
@@ -99,10 +101,12 @@ public final class WorkOrderStatusPolicy {
      *   <li>已生产 - 配置完成日期有值</li>
      *   <li>检验中 - 检验开始时间有值</li>
      *   <li>已检验 - 检验完成时间有值</li>
-     *   <li>已入库 - 入库时间有值</li>
-     *   <li>已放行 - 审核放行时间有值（业务顺序在成品入库之后）</li>
+     *   <li>已放行 - 审核放行时间有值，且无入库时间或入库时间早于放行时间</li>
+     *   <li>已入库 - 入库时间有值，且不早于审核放行时间（放行后自动入库）</li>
      *   <li>已归档 - 归档时间有值</li>
      * </ul>
+     * 审核放行与成品入库按时间先后判定：审核放行通过会自动补生成品入库单，
+     * 此时入库时间取放行时间（两者相等），状态应推进到“已入库”而不是停留在“已放行”。
      * </p>
      *
      * @param configDate         配置日期
@@ -120,6 +124,10 @@ public final class WorkOrderStatusPolicy {
                                  LocalDateTime inboundTime) {
         if (archiveTime != null) {
             return ARCHIVED;
+        }
+        // 放行与入库都有值时取较晚的环节；两者相等视为先放行后自动入库
+        if (inboundTime != null && (auditReleaseTime == null || !inboundTime.isBefore(auditReleaseTime))) {
+            return INBOUND;
         }
         if (auditReleaseTime != null) {
             return RELEASED;
@@ -145,9 +153,9 @@ public final class WorkOrderStatusPolicy {
     /**
      * 推导工单的有效状态
      * <p>
-     * 终止状态（异常/不合格/作废）以库内值为准；其余状态按时间字段实时推导，
-     * 并与库内状态取更靠后的一个，避免历史数据未回写导致页面状态滞后
-     * （例如已审核放行但库内仍是“已入库”）。
+     * 终止状态（异常/不合格/作废）以库内值为准；其余状态按时间字段实时推导。
+     * 库内状态对应的时间字段已回写时以推导结果为准（可纠正历史误判）；
+     * 库内状态已推进但对应时间字段未回写时保留库内状态，避免回退。
      * </p>
      *
      * @param workOrder 工单
@@ -164,6 +172,10 @@ public final class WorkOrderStatusPolicy {
         String derived = resolve(workOrder.getConfigDate(), workOrder.getConfigCompleteTime(),
                 workOrder.getArchiveTime(), workOrder.getInspectionStart(), workOrder.getInspectionEnd(),
                 workOrder.getAuditReleaseTime(), workOrder.getInboundTime());
+        if (stored == null || stored.equals(derived) || hasStatusTimestamp(workOrder, stored)) {
+            return derived;
+        }
+        // 历史数据：库内状态比日期推导更靠后，且该状态对应时间未回写时沿用库内状态
         Integer storedRank = STATUS_RANK.get(stored);
         Integer derivedRank = STATUS_RANK.get(derived);
         if (storedRank != null && derivedRank != null && storedRank > derivedRank) {
@@ -173,8 +185,28 @@ public final class WorkOrderStatusPolicy {
     }
 
     /**
+     * 判断库内状态对应的业务时间字段是否已有值
+     *
+     * @param workOrder 工单
+     * @param status    库内状态
+     * @return 对应时间字段有值返回 true
+     */
+    private static boolean hasStatusTimestamp(WorkOrder workOrder, String status) {
+        return switch (status) {
+            case PRODUCING -> workOrder.getConfigDate() != null;
+            case PRODUCED -> workOrder.getConfigCompleteTime() != null;
+            case INSPECTING -> workOrder.getInspectionStart() != null;
+            case INSPECTED -> workOrder.getInspectionEnd() != null;
+            case RELEASED -> workOrder.getAuditReleaseTime() != null;
+            case INBOUND -> workOrder.getInboundTime() != null;
+            case ARCHIVED -> workOrder.getArchiveTime() != null;
+            default -> false;
+        };
+    }
+
+    /**
      * 判断工单生产是否已完成
-     * <p>成品入库即视为生产完成，其后的审核放行、已归档及历史“已完成”同样视为完成。</p>
+     * <p>成品入库即视为生产完成，审核放行、已归档及历史“已完成”同样视为完成。</p>
      *
      * @param status 工单当前状态
      * @return 生产已完成返回 true

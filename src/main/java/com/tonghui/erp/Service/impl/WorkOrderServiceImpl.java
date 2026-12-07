@@ -657,8 +657,8 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
      *   <li>已生产 - 配置完成日期有值</li>
      *   <li>检验中 - 检验开始时间有值</li>
      *   <li>已检验 - 检验完成时间有值</li>
-     *   <li>已入库 - 入库时间有值</li>
-     *   <li>已放行 - 审核放行时间有值（业务顺序在成品入库之后）</li>
+     *   <li>已放行 - 审核放行时间有值，且无入库时间或入库时间早于放行时间</li>
+     *   <li>已入库 - 入库时间有值，且不早于审核放行时间（放行后自动入库）</li>
      *   <li>已归档 - 归档时间有值</li>
      * </ul>
      * 在工单新增、更新时调用，保证 current_status 列与日期字段实时一致。
@@ -870,7 +870,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
      * </p>
      *
      * @param workOrderId 工单ID
-     * @param timeField   要更新的时间字段名（inspectionStart/inspectionEnd/auditReleaseTime）
+     * @param timeField   要更新的时间字段名（inspectionStart/inspectionEnd/auditReleaseTime/inboundTime）
      * @param timeValue   时间值
      * @return 是否更新成功
      */
