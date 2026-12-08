@@ -113,15 +113,28 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
     // ===================================
 
     /**
-     * 根据工单ID查询工序执行记录（含实际参与人）
-     * <p>尚未登记实际参与人的执行行，用排产人员兜底填充 participants，
-     * 并置 participantsFromPlan=true，便于生产前查看排产安排的人员。</p>
+     * 根据工单ID查询工序执行记录（仅实际参与人，不做排产兜底）
      *
      * @param workOrderId 工单ID
      * @return 工序执行记录列表
      */
     @Override
     public List<WorkOrderProcessExecution> getByWorkOrderId(Long workOrderId) {
+        return getByWorkOrderId(workOrderId, false);
+    }
+
+    /**
+     * 根据工单ID查询工序执行记录
+     * <p>fillPlanParticipants=true 时，尚未登记实际参与人的执行行，用排产人员兜底填充
+     * participants，并置 participantsFromPlan=true，便于生产前查看排产安排的人员；
+     * false 时保持仅实际参与人语义（PDA 等调用方依赖）。</p>
+     *
+     * @param workOrderId          工单ID
+     * @param fillPlanParticipants 是否用排产人员兜底填充空参与人
+     * @return 工序执行记录列表
+     */
+    @Override
+    public List<WorkOrderProcessExecution> getByWorkOrderId(Long workOrderId, boolean fillPlanParticipants) {
         List<WorkOrderProcessExecution> executions = baseMapper.selectByWorkOrderIdWithDetails(workOrderId);
         executions.forEach(execution -> execution.setStatus(ProcessExecutionStatus.resolve(
                 execution.getStartTime(), execution.getEndTime())));
@@ -136,7 +149,12 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
         });
         loadParticipants(executions);
         enrichPlanInfo(executions);
-        fillPlanParticipantsWhenEmpty(executions);
+        if (fillPlanParticipants) {
+            fillPlanParticipantsWhenEmpty(executions);
+        } else {
+            // 不兜底时显式置 false，避免 JSON 返回 null 导致前端判断歧义
+            executions.forEach(execution -> execution.setParticipantsFromPlan(false));
+        }
         enrichPerformanceCount(executions);
         return executions;
     }

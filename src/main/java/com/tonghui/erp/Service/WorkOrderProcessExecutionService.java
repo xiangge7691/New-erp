@@ -12,12 +12,28 @@ import java.util.List;
 public interface WorkOrderProcessExecutionService extends IService<WorkOrderProcessExecution> {
 
     /**
-     * 根据工单ID查询工序执行记录列表（含实际参与人）
+     * 根据工单ID查询工序执行记录列表（仅实际参与人，不做排产兜底）
+     * <p>PDA 任务列表按人筛选、PDA 详情等场景依赖“实际参与人”语义，默认不启用兜底。</p>
      *
      * @param workOrderId 工单ID
      * @return 工序执行记录列表
      */
     List<WorkOrderProcessExecution> getByWorkOrderId(Long workOrderId);
+
+    /**
+     * 根据工单ID查询工序执行记录列表，可选择用排产人员兜底填充空参与人
+     * <p>
+     * fillPlanParticipants=true 时，尚未登记实际参与人的执行行按
+     * 「批次参与人 → 工序级参与人 → 该计划全部参与人」填充 participants，
+     * 并置 participantsFromPlan=true；已有实际参与人时仍以实际为准。
+     * </p>
+     * <p>示例请求：GET /api/work-order-process-execution/by-work-order/1?fillPlanParticipants=true</p>
+     *
+     * @param workOrderId          工单ID
+     * @param fillPlanParticipants 是否用排产人员兜底填充空参与人
+     * @return 工序执行记录列表
+     */
+    List<WorkOrderProcessExecution> getByWorkOrderId(Long workOrderId, boolean fillPlanParticipants);
 
     /**
      * 查询已完工（锁定）的工序执行记录

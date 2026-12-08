@@ -41,10 +41,15 @@ uploaded-files/
 
 # 精创云温湿度同步脚本的运行产物（含访问令牌，禁止提交）
 scripts/elitech_sync/token.txt
+scripts/elitech_sync/token.txt.tmp
 scripts/elitech_sync/sync.log
+scripts/elitech_sync/cache/
 __pycache__/
 .mimocode/
 
 # 临时分析文件（仅保留已确认的原型）
 _analysis/*
 !_analysis/prototypes/
+
+# 本地 Maven 仓库（沙箱内编译用）
+.m2repo/
