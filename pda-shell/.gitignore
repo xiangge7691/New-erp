@@ -1,0 +1,13 @@
+# 构建产物
+build/
+*.apk
+*.idsig
+
+# 本地签名密钥（禁止提交）
+debug.keystore
+*.keystore
+*.jks
+
+# 若后续改用 Gradle
+.gradle/
+local.properties

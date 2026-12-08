@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>电子秤 Web Serial 连通性测试（安衡 ZCS+R）</title>
+    <style>
+      :root {
+        --bg: #0b1220;
+        --panel: #111b2e;
+        --line: #1e2a42;
+        --text: #e6edf7;
+        --dim: #8798b5;
+        --accent: #2f81f7;
+        --ok: #2ea043;
+        --warn: #d29922;
+        --err: #f85149;
+        --mono: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(1200px 600px at 20% -10%, #16233a 0%, var(--bg) 55%);
+        color: var(--text);
+        font: 14px/1.6 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+      }
+      .wrap { max-width: 1040px; margin: 0 auto; padding: 24px 18px 60px; }
+      h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+      .sub { color: var(--dim); font-size: 13px; margin-bottom: 18px; }
+      .grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+      @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+      .card {
+        background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0)) , var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 16px;
+      }
+      .card h2 {
+        font-size: 13px; font-weight: 600; color: var(--dim);
+        margin: 0 0 12px; letter-spacing: .04em;
+      }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+      label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--dim); }
+      select, input[type='number'], input[type='text'] {
+        background: #0b1626; color: var(--text); border: 1px solid var(--line);
+        border-radius: 8px; padding: 8px 10px; font-size: 14px; min-width: 110px; outline: none;
+      }
+      select:focus, input:focus { border-color: var(--accent); }
+      button {
+        background: #182640; color: var(--text); border: 1px solid var(--line);
+        border-radius: 9px; padding: 9px 14px; font-size: 13px; cursor: pointer;
+        transition: .15s;
+      }
+      button:hover:not(:disabled) { border-color: #33507f; background: #1c2c4a; }
+      button:disabled { opacity: .45; cursor: not-allowed; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      button.primary:hover:not(:disabled) { background: #4a92ff; }
+      button.ghost { background: transparent; }
+      .scale-panel { text-align: center; padding: 10px 4px 6px; }
+      .weight {
+        font: 600 56px/1.1 var(--mono);
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        transition: color .2s;
+      }
+      .weight small { font-size: 20px; color: var(--dim); margin-left: 6px; font-weight: 500; }
+      .badges { display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+      .badge {
+        font-size: 12px; padding: 3px 10px; border-radius: 999px;
+        border: 1px solid var(--line); color: var(--dim);
+      }
+      .badge.ok { color: #7ee2a8; border-color: rgba(46,160,67,.5); background: rgba(46,160,67,.12); }
+      .badge.warn { color: #f0c674; border-color: rgba(210,153,34,.5); background: rgba(210,153,34,.12); }
+      .badge.err { color: #ff9c96; border-color: rgba(248,81,73,.5); background: rgba(248,81,73,.12); }
+      .meta { color: var(--dim); font-size: 12px; margin-top: 12px; display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+      .log {
+        font: 12px/1.55 var(--mono); background: #080f1b; border: 1px solid var(--line);
+        border-radius: 10px; padding: 10px; height: 220px; overflow: auto; white-space: pre-wrap;
+        word-break: break-all; color: #a9b8d0;
+      }
+      .log .t { color: #56688a; }
+      .log .e { color: var(--err); }
+      .hint { font-size: 12px; color: var(--dim); line-height: 1.8; }
+      .hint b { color: #b9c8e0; font-weight: 600; }
+      .sep { height: 1px; background: var(--line); margin: 14px 0; }
+      .manual { display: flex; gap: 8px; }
+      .manual input { flex: 1; min-width: 0; }
+      .value-box {
+        font: 600 22px var(--mono); text-align: center; padding: 8px;
+        border: 1px dashed var(--line); border-radius: 10px; color: #9fd0ff;
+      }
+      .tag { font-size: 11px; color: var(--dim); }
+      .status { font-size: 12px; color: var(--dim); margin-left: auto; }
+      .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #475569; margin-right: 6px; vertical-align: middle; }
+      .dot.on { background: var(--ok); box-shadow: 0 0 8px rgba(46,160,67,.8); }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>电子秤 Web Serial 连通性测试</h1>
+      <div class="sub">
+        安衡 ZCS+R 协议 · 经典蓝牙 SPP 虚拟串口（COM4 / COM5）· 只读测试，不会提交到 ERP
+      </div>
+
+      <div class="grid">
+        <!-- 左：连接与读数 -->
+        <div class="card">
+          <h2>① 连接电子秤</h2>
+          <div class="row">
+            <label class="field">
+              波特率
+              <select id="baud">
+                <option value="9600" selected>9600（默认）</option>
+                <option value="4800">4800</option>
+                <option value="19200">19200</option>
+                <option value="38400">38400</option>
+                <option value="115200">115200</option>
+              </select>
+            </label>
+            <label class="field">
+              帧结束符
+              <select id="eol">
+                <option value="crlf" selected>CRLF</option>
+                <option value="cr">CR</option>
+                <option value="none">无（按超时切帧）</option>
+              </select>
+            </label>
+            <label class="field">
+              协议
+              <select id="proto">
+                <option value="anheng" selected>安衡 ZCS+R</option>
+                <option value="generic">通用数字+单位</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="row" style="margin-top: 12px">
+            <button id="btnConnect" class="primary" type="button">连接电子秤</button>
+            <button id="btnDisconnect" type="button" disabled>断开</button>
+            <button id="btnPick" class="primary" type="button" disabled>取值</button>
+            <button id="btnRead" type="button" disabled title="部分秤需要发 R 才应答">发送读取指令 R</button>
+            <button id="btnClear" class="ghost" type="button">清空日志</button>
+          </div>
+          <div class="meta">
+            <span><span id="dot" class="dot"></span><span id="connText">未连接</span></span>
+            <span>已收帧：<b id="frameCount">0</b></span>
+          </div>
+
+          <div class="sep"></div>
+
+          <div class="scale-panel">
+            <div id="weight" class="weight" style="color: #56688a">--.---<small>kg</small></div>
+            <div class="badges">
+              <span id="badgeStable" class="badge">等待数据</span>
+              <span id="badgeType" class="badge">—</span>
+              <span id="badgeRaw" class="badge">—</span>
+            </div>
+          </div>
+
+          <div class="sep"></div>
+          <h2>② 手填（秤不可用时）</h2>
+          <div class="manual">
+            <input id="manualValue" type="number" step="0.001" min="0" placeholder="输入重量，如 25.012" />
+            <select id="manualUnit">
+              <option value="kg" selected>kg</option>
+              <option value="g">g</option>
+            </select>
+            <button id="btnUseManual" type="button">使用该值</button>
+          </div>
+
+          <div class="sep"></div>
+          <h2>③ 当前取值</h2>
+          <div class="value-box" id="picked">—</div>
+          <div class="tag" style="margin-top: 6px" id="pickedHint">
+            读数稳定后可点「取值」，这里会显示最终将写入入库单的重量。
+          </div>
+        </div>
+
+        <!-- 右：原始报文与说明 -->
+        <div class="card">
+          <h2>原始报文（最近 200 条）</h2>
+          <div id="log" class="log"></div>
+
+          <div class="sep"></div>
+          <h2>说明</h2>
+          <div class="hint">
+            <b>1. 必须关闭 ScaleTool.exe</b>，串口是独占资源，同时打开会报错。<br />
+            <b>2. 只能在桌面 Edge / Chrome 打开</b>，手机浏览器没有 Web Serial。<br />
+            <b>3. 连接时弹出的列表</b>里应出现 <b>COM4 / COM5</b>（蓝牙 SPP 虚拟口）或 COM3（USB 串口）。
+            若列表为空或没有蓝牙口，说明需要改用「本地网关」方案。<br />
+            <b>4. 秤没上电/未连接</b>时能打开端口但收不到数据，属正常。<br />
+            <b>5. 若 "连接电子秤" 无反应</b>，请用
+            <code>python -m http.server 8080</code> 在此目录起本地服务，
+            再用 <code>http://localhost:8080/scale-web-serial-test.html</code> 打开（localhost 视为安全上下文）。<br />
+            <b>6. 预期帧格式：</b><code>ST,NT,+0.071kg</code>，
+            ST=稳定 / US=不稳 / OL=超载，NT=净重 / GS=毛重。
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // ============ 状态 ============
+      let port = null
+      let reader = null
+      let keepReading = false
+      let readLoopDone = null
+      let frameCount = 0
+      let buffer = ''
+      let lastPick = null
+      let framingTimer = null
+      let sniffTimer = null
+      let lastFrameAt = 0
+
+      const $ = (id) => document.getElementById(id)
+      const RE_ANHENG = /^\s*([A-Za-z]{2})\s*,\s*([A-Za-z]{2})\s*,\s*([+-])?\s*(\d+(?:\.\d+)?)\s*([A-Za-z%]*)\s*(?:,.*)?$/
+      const RE_GENERIC = /([+-]?\d+(?:\.\d+)?)\s*(kg|g|t)?/i
+
+      // ============ 日志 ============
+      function log(text, isError = false) {
+        const el = $('log')
+        const time = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+        const line = document.createElement('div')
+        line.innerHTML =
+          `<span class="t">[${time}]</span> ` +
+          (isError ? `<span class="e">${escapeHtml(text)}</span>` : escapeHtml(text))
+        el.appendChild(line)
+        while (el.childNodes.length > 200) el.removeChild(el.firstChild)
+        el.scrollTop = el.scrollHeight
+      }
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+      }
+
+      // ============ 连接 ============
+      function setConnected(on, name = '') {
+        $('btnConnect').disabled = on
+        $('btnDisconnect').disabled = !on
+        $('btnPick').disabled = !on
+        $('dot').className = 'dot' + (on ? ' on' : '')
+        $('connText').textContent = on ? `已连接${name ? '：' + name : ''}` : '未连接'
+        if (!on) $('btnRead').disabled = true
+      }
+
+      async function connect() {
+        if (!('serial' in navigator)) {
+          log('当前浏览器不支持 Web Serial，请使用桌面版 Edge 或 Chrome', true)
+          return
+        }
+        try {
+          port = await navigator.serial.requestPort()
+          await port.open({
+            baudRate: Number($('baud').value),
+            dataBits: 8,
+            stopBits: 1,
+            parity: 'none',
+            flowControl: 'none',
+            bufferSize: 4096
+          })
+          frameCount = 0
+          $('frameCount').textContent = '0'
+          setConnected(true, 'COM 串口')
+          log(`串口已打开：${$('baud').value} 8N1，协议 ${$('proto').value}`)
+          startReading()
+          startSniff()
+        } catch (e) {
+          setConnected(false)
+          log(`打开失败：${e.message}（若提示占用，请先关闭 ScaleTool.exe）`, true)
+        }
+      }
+
+      async function disconnect() {
+        keepReading = false
+        stopSniff()
+        clearTimeout(framingTimer)
+        try {
+          if (reader) {
+            await reader.cancel().catch(() => {})
+            reader.releaseLock()
+            reader = null
+          }
+        } catch (e) {
+          /* 忽略 */
+        }
+        try {
+          if (readLoopDone) await readLoopDone
+        } catch (e) {
+          /* 忽略 */
+        }
+        try {
+          if (port) await port.close()
+        } catch (e) {
+          /* 忽略 */
+        }
+        port = null
+        readLoopDone = null
+        setConnected(false)
+        log('已断开')
+      }
+
+      // ============ 读取循环 ============
+      function startReading() {
+        keepReading = true
+        const decoder = new TextDecoder('ascii')
+        readLoopDone = (async () => {
+          while (port && port.readable && keepReading) {
+            reader = port.readable.getReader()
+            try {
+              while (keepReading) {
+                const { value, done } = await reader.read()
+                if (done) break
+                buffer += decoder.decode(value, { stream: true })
+                handleBuffer()
+              }
+            } catch (e) {
+              if (keepReading) log(`读取中断：${e.message}`, true)
+            } finally {
+              try { reader.releaseLock() } catch (e) { /* 忽略 */ }
+              reader = null
+            }
+          }
+        })()
+      }
+
+      function handleBuffer() {
+        const eol = $('eol').value
+        if (eol === 'none') {
+          // 无结束符：按 60ms 静默切帧
+          clearTimeout(framingTimer)
+          framingTimer = setTimeout(() => {
+            const pending = buffer.trim()
+            buffer = ''
+            if (pending) handleFrame(pending)
+          }, 60)
+          return
+        }
+        const sep = eol === 'cr' ? '\r' : '\n'
+        let idx
+        while ((idx = buffer.indexOf(sep)) >= 0) {
+          const line = buffer.slice(0, idx).replace(/\r/g, '').trim()
+          buffer = buffer.slice(idx + 1)
+          if (line) handleFrame(line)
+        }
+        if (buffer.length > 8192) buffer = ''
+      }
+
+      // ============ 协议解析 ============
+      function handleFrame(raw) {
+        frameCount++
+        $('frameCount').textContent = String(frameCount)
+        lastFrameAt = Date.now()
+        log(raw)
+
+        const proto = $('proto').value
+        if (proto === 'anheng') {
+          const m = raw.match(RE_ANHENG)
+          if (!m) {
+            if (/^\s*OL\b/i.test(raw)) {
+              renderReading({ value: 0, unit: 'kg', stable: false, overload: true, type: '超载', raw })
+              return
+            }
+            log(`  ↳ 不符合安衡格式，已忽略`, true)
+            return
+          }
+          const [, status, type, sign, num, unit] = m
+          const statusText = status.toUpperCase()
+          const value = Number(num) * (sign === '-' ? -1 : 1)
+          renderReading({
+            value,
+            unit: unit || 'kg',
+            stable: statusText === 'ST',
+            overload: statusText === 'OL',
+            type: type.toUpperCase() === 'GS' ? '毛重' : '净重',
+            raw
+          })
+        } else {
+          const m = raw.match(RE_GENERIC)
+          if (!m) return
+          renderReading({
+            value: Number(m[1]),
+            unit: m[2] || 'kg',
+            stable: checkStable(Number(m[1])),
+            overload: false,
+            type: '—',
+            raw
+          })
+        }
+      }
+
+      // 无协议标志时的稳定性兜底：1.2s 内 3 帧同值
+      const stableBuf = []
+      function checkStable(value) {
+        const now = Date.now()
+        stableBuf.push({ v: Number(value.toFixed(3)), t: now })
+        while (stableBuf.length && now - stableBuf[0].t > 1200) stableBuf.shift()
+        return stableBuf.length >= 3 && stableBuf.every((x) => x.v === stableBuf[stableBuf.length - 1].v)
+      }
+
+      // ============ 渲染 ============
+      function renderReading(r) {
+        const w = $('weight')
+        w.style.color = r.overload ? 'var(--err)' : r.stable ? 'var(--ok)' : 'var(--warn)'
+        w.innerHTML = `${r.value.toFixed(3)}<small>${escapeHtml(r.unit)}</small>`
+
+        const bStable = $('badgeStable')
+        if (r.overload) {
+          bStable.className = 'badge err'
+          bStable.textContent = '超载 OL'
+        } else if (r.stable) {
+          bStable.className = 'badge ok'
+          bStable.textContent = '稳定 ST'
+        } else {
+          bStable.className = 'badge warn'
+          bStable.textContent = '不稳定 US'
+        }
+
+        $('badgeType').textContent = r.type
+        $('badgeRaw').textContent = r.raw.length > 26 ? r.raw.slice(0, 26) + '…' : r.raw
+        if (port) $('btnRead').disabled = false
+
+        // 稳定时允许"取值"
+        window.__lastReading = r
+      }
+
+      function pickValue() {
+        const r = window.__lastReading
+        if (!r) {
+          log('还没有有效读数', true)
+          return
+        }
+        if (r.overload) {
+          log('超载状态不能取值', true)
+          return
+        }
+        if (!r.stable) {
+          log('读数不稳定，不能取值', true)
+          return
+        }
+        lastPick = r
+        $('picked').textContent = `${r.value.toFixed(3)} ${r.unit}`
+        $('pickedHint').textContent = `来源：电子秤 · ${r.type} · 原始帧 ${r.raw}`
+        log(`取值成功：${r.value.toFixed(3)} ${r.unit}`)
+      }
+
+      // ============ 手动读取 / 保活探测 ============
+      async function sendRead() {
+        if (!port || !port.writable) {
+          log('端口不可写（可能只读模式）', true)
+          return
+        }
+        try {
+          const writer = port.writable.getWriter()
+          await writer.write(new TextEncoder().encode('R\r\n'))
+          writer.releaseLock()
+          log('已发送读取指令：R')
+        } catch (e) {
+          log(`发送失败：${e.message}`, true)
+        }
+      }
+
+      function startSniff() {
+        stopSniff()
+        sniffTimer = setInterval(() => {
+          if (!port) return
+          if (Date.now() - lastFrameAt > 3000) {
+            // 3 秒无数据，尝试主动询问一次（兼容命令模式）
+            lastFrameAt = Date.now()
+            log('3 秒未收到主动数据，尝试发送 R 询问…')
+            sendRead()
+          }
+        }, 3000)
+      }
+      function stopSniff() {
+        if (sniffTimer) clearInterval(sniffTimer)
+        sniffTimer = null
+      }
+
+      // ============ 事件绑定 ============
+      $('btnConnect').addEventListener('click', connect)
+      $('btnDisconnect').addEventListener('click', disconnect)
+      $('btnPick').addEventListener('click', pickValue)
+      $('btnRead').addEventListener('click', sendRead)
+      $('btnClear').addEventListener('click', () => { $('log').innerHTML = '' })
+      $('btnUseManual').addEventListener('click', () => {
+        const v = Number($('manualValue').value)
+        if (!Number.isFinite(v) || v <= 0) {
+          log('请输入有效的手填重量', true)
+          return
+        }
+        const unit = $('manualUnit').value
+        $('picked').textContent = `${v.toFixed(3)} ${unit}`
+        $('pickedHint').textContent = '来源：手填（正式使用时必须填原因并由主管授权）'
+        log(`使用手填值：${v.toFixed(3)} ${unit}`)
+      })
+      // 双击重量区域 = 取值
+      $('weight').addEventListener('dblclick', pickValue)
+      $('weight').title = '双击取当前读数'
+
+      if (!('serial' in navigator)) {
+        log('此浏览器不支持 Web Serial。请用桌面版 Edge / Chrome，并通过 https 或 http://localhost 打开。', true)
+      }
+    </script>
+  </body>
+</html>

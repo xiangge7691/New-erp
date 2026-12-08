@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>本机称重测试</title>
+    <style>
+      :root {
+        --bg: #0b1220;
+        --panel: #131f33;
+        --line: #23324c;
+        --text: #e6edf7;
+        --dim: #8b9bb7;
+        --ok: #35c46a;
+        --warn: #e0a92a;
+        --err: #f2695f;
+        --accent: #3b82f6;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 14px 12px 24px;
+        background: radial-gradient(900px 400px at 20% -20%, #16233a, var(--bg) 60%);
+        color: var(--text);
+        font: 14px/1.6 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+      }
+      h1 { font-size: 16px; margin: 0 0 2px; }
+      .sub { color: var(--dim); font-size: 12px; margin-bottom: 12px; }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+        margin-bottom: 10px;
+      }
+      .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      select, button {
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: #0d1728;
+        color: var(--text);
+        padding: 9px 12px;
+        font-size: 13px;
+      }
+      select { flex: 1; min-width: 140px; }
+      button:active { opacity: .7; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      button:disabled { opacity: .4; }
+      .weight {
+        text-align: center;
+        font: 700 54px/1.1 ui-monospace, Consolas, monospace;
+        color: var(--dim);
+        padding: 6px 0 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .weight small { font-size: 18px; color: var(--dim); margin-left: 4px; }
+      .status { text-align: center; font-size: 13px; margin-top: 4px; color: var(--dim); }
+      .badges { display: flex; gap: 6px; justify-content: center; margin-top: 8px; flex-wrap: wrap; }
+      .badge { font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; color: var(--dim); }
+      .badge.ok { color: #8ef0b4; border-color: rgba(53,196,106,.55); background: rgba(53,196,106,.12); }
+      .badge.warn { color: #f3cf7a; border-color: rgba(224,169,42,.55); background: rgba(224,169,42,.12); }
+      .badge.err { color: #ff9f98; border-color: rgba(242,105,95,.55); background: rgba(242,105,95,.12); }
+      .log {
+        height: 150px;
+        overflow: auto;
+        background: #08101c;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px;
+        font: 11px/1.5 ui-monospace, Consolas, monospace;
+        color: #9db0cd;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      .hint { font-size: 11px; color: var(--dim); margin-top: 6px; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>本机称重测试</h1>
+    <div class="sub">直接连经典蓝牙 SPP 秤，验证读数与稳定标志；不经过 ERP 页面</div>
+
+    <div class="card">
+      <div class="row">
+        <select id="devices"><option value="">— 选择已配对设备 —</option></select>
+        <button id="btnScan">刷新</button>
+      </div>
+      <div class="row" style="margin-top: 8px">
+        <button id="btnConnect" class="primary">连接</button>
+        <button id="btnDisconnect">断开</button>
+        <button id="btnRead">读取 R</button>
+        <button id="btnTare">去皮 T</button>
+        <button id="btnZero">置零 Z</button>
+      </div>
+      <div class="hint" id="connText">未连接</div>
+    </div>
+
+    <div class="card">
+      <div class="weight" id="weight">--.---<small>kg</small></div>
+      <div class="status" id="status">等待数据…</div>
+      <div class="badges">
+        <span class="badge" id="badgeStable">—</span>
+        <span class="badge" id="badgeType">—</span>
+        <span class="badge" id="badgeRaw">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between">
+        <b style="font-size: 12px; color: var(--dim)">打印自检</b>
+        <button id="btnPrint">打印测试标签</button>
+      </div>
+      <div class="hint">会调起系统打印对话框；列表为空说明设备没有安装对应打印服务。</div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between">
+        <b style="font-size: 12px; color: var(--dim)">原始帧</b>
+        <button id="btnClear" style="padding: 4px 10px; font-size: 11px">清空</button>
+      </div>
+      <div class="log" id="log" style="margin-top: 6px"></div>
+    </div>
+
+    <script>
+      var RE = /^\s*([A-Za-z]{2})\s*,\s*([A-Za-z]{2})\s*,\s*([+-])?\s*(\d+(?:\.\d+)?)\s*([A-Za-z%]*)\s*(?:,.*)?$/;
+      var bridge = null;
+      var connected = false;
+
+      function $(id) { return document.getElementById(id); }
+
+      function log(text) {
+        var box = $('log');
+        var t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+        box.textContent += '[' + t + '] ' + text + '\n';
+        box.scrollTop = box.scrollHeight;
+      }
+
+      function waitBridge() {
+        return new Promise(function (resolve, reject) {
+          var start = Date.now();
+          var timer = setInterval(function () {
+            if (window.PdaScale) {
+              clearInterval(timer);
+              resolve(window.PdaScale);
+            } else if (Date.now() - start > 8000) {
+              clearInterval(timer);
+              reject(new Error('原生桥未就绪，请确认 APK 版本'));
+            }
+          }, 100);
+        });
+      }
+
+      function parseFrame(frame) {
+        var m = frame.match(RE);
+        if (!m) {
+          if (/^\s*OL\b/i.test(frame)) {
+            render({ overload: true, stable: false, value: 0, unit: 'kg', type: '超载' });
+          }
+          return;
+        }
+        var status = m[1].toUpperCase();
+        var type = m[2].toUpperCase();
+        var sign = m[3] === '-' ? -1 : 1;
+        var value = Number(m[4]) * sign;
+        render({
+          overload: status === 'OL',
+          stable: status === 'ST',
+          value: value,
+          unit: m[5] || 'kg',
+          type: type === 'GS' ? '毛重' : (type === 'TR' ? '皮重' : '净重')
+        });
+      }
+
+      function render(r) {
+        var w = $('weight');
+        w.style.color = r.overload ? 'var(--err)' : (r.stable ? 'var(--ok)' : 'var(--warn)');
+        w.innerHTML = r.value.toFixed(3) + '<small>' + r.unit + '</small>';
+
+        var stable = $('badgeStable');
+        if (r.overload) {
+          stable.className = 'badge err';
+          stable.textContent = '超载 OL';
+        } else if (r.stable) {
+          stable.className = 'badge ok';
+          stable.textContent = '稳定 ST';
+        } else {
+          stable.className = 'badge warn';
+          stable.textContent = '不稳定 US';
+        }
+        $('badgeType').textContent = r.type || '—';
+        $('status').textContent = r.overload ? '请移走过载物' : (r.stable ? '读数稳定，可以取值' : '等待稳定…');
+      }
+
+      function refreshDevices() {
+        var list = bridge.listDevices();
+        var select = $('devices');
+        select.innerHTML = '';
+        if (!list.length) {
+          var empty = document.createElement('option');
+          empty.value = '';
+          empty.textContent = '没有已配对设备（请先在系统蓝牙里配对）';
+          select.appendChild(empty);
+          log('已配对设备：0 台');
+          return;
+        }
+        list.forEach(function (d) {
+          var opt = document.createElement('option');
+          opt.value = d.address;
+          opt.textContent = (d.name || '未命名') + '  ' + d.address;
+          select.appendChild(opt);
+        });
+        log('已配对设备：' + list.length + ' 台');
+      }
+
+      function setButtons(enabled) {
+        $('btnConnect').disabled = !enabled;
+        $('btnDisconnect').disabled = enabled;
+        $('btnRead').disabled = enabled;
+        $('btnTare').disabled = enabled;
+        $('btnZero').disabled = enabled;
+      }
+
+      async function connect() {
+        var address = $('devices').value;
+        if (!address) {
+          log('请先选择一个已配对设备');
+          return;
+        }
+        log('正在连接 ' + address + ' …');
+        try {
+          var info = await bridge.connect(address);
+          connected = true;
+          $('connText').textContent = '已连接：' + (info.name || address);
+          setButtons(false);
+          log('连接成功：' + (info.name || '') + ' ' + address);
+        } catch (e) {
+          log('连接失败：' + e.message);
+        }
+      }
+
+      function disconnect() {
+        bridge.disconnect();
+        connected = false;
+        $('connText').textContent = '未连接';
+        setButtons(true);
+        log('已断开');
+      }
+
+      function send(cmd) {
+        var r = bridge.sendCommand(cmd);
+        log(r && r.ok ? ('已发送 ' + cmd) : ('发送失败：' + ((r && r.error) || '串口不可写')));
+      }
+
+      (async function init() {
+        try {
+          bridge = await waitBridge();
+        } catch (e) {
+          log(e.message);
+          return;
+        }
+        log('桥已就绪，版本 ' + bridge.version);
+        bridge.onReading(function (frame) {
+          log(frame);
+          parseFrame(frame);
+        });
+        bridge.onStateChange(function (state) {
+          if (!state.connected) {
+            connected = false;
+            $('connText').textContent = '未连接' + (state.error ? '：' + state.error : '');
+            setButtons(true);
+            if (state.error) log(state.error);
+          }
+        });
+        refreshDevices();
+        setButtons(true);
+      })();
+
+      $('btnScan').onclick = refreshDevices;
+      $('btnConnect').onclick = connect;
+      $('btnDisconnect').onclick = disconnect;
+      $('btnRead').onclick = function () { send('R'); };
+      $('btnTare').onclick = function () { send('T'); };
+      $('btnZero').onclick = function () { send('Z'); };
+      $('btnClear').onclick = function () { $('log').textContent = ''; };
+
+      function testLabelHtml() {
+        return '<!doctype html><html><head><meta charset="utf-8" />'
+          + '<style>@page{size:297mm 205mm;margin:0}body{margin:0;font-family:"Microsoft YaHei",sans-serif}'
+          + '.page{display:flex;align-items:center;justify-content:center;width:297mm;height:205mm}'
+          + '.label{width:58mm;height:40mm;border:0.3mm solid #000;padding:2mm;box-sizing:border-box}'
+          + '.t{font-size:4mm;font-weight:700}.m{font-size:3mm;margin-top:1.5mm}.c{font-size:2.6mm;margin-top:1mm;font-family:monospace}'
+          + '</style></head><body><div class="page"><div class="label">'
+          + '<div class="t">打印自检</div>'
+          + '<div class="m">ERP PDA 壳 · 标签打印测试</div>'
+          + '<div class="c">' + new Date().toLocaleString('zh-CN') + '</div>'
+          + '<div class="c">如能看到本页，打印链路正常</div>'
+          + '</div></div></body></html>';
+      }
+
+      $('btnPrint').onclick = function () {
+        if (!window.PdaPrint) {
+          log('打印桥不可用，请确认 APK 版本');
+          return;
+        }
+        var result = window.PdaPrint.printHtml(testLabelHtml(), '打印自检');
+        if (result && result.ok) {
+          log('已调起系统打印对话框');
+        } else {
+          log('打印失败：' + ((result && result.error) || '未知原因'));
+        }
+      };
+    </script>
+  </body>
+</html>
