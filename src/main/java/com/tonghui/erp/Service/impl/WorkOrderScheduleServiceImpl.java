@@ -392,7 +392,7 @@ public class WorkOrderScheduleServiceImpl implements WorkOrderScheduleService {
             dto.setProcessName(processName(template.getProcessTypeId(), template.getProcessTypeName()));
             dto.setStandardDuration(template.getStandardDuration());
             dto.setStandardQty(template.getStandardQty());
-            dto.setPlanQty(order.getBatchQty());
+            // 计划加工数量不预填默认值，未保存过排产计划时留空由用户填写
             fillUnit(dto, template.getUnitId(), unitMap);
             dto.setRoomId(template.getRoomId());
             dto.setRoomName(template.getRoomId() == null ? null : roomName(template.getRoomId()));
