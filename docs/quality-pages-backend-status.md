@@ -68,7 +68,7 @@
 | `/api/inspection/tasks/{id}/retention` | POST | 办理留样 |
 | `/api/inspection/tasks/{id}/inspection` | POST | 办理检验 |
 | `/api/inspection/tasks/{id}/destruction` | POST | 办理销毁 |
-| `/api/inspection/tasks/{id}/skip` | POST | 跳过留样/销毁（带原因） |
+| `/api/inspection/tasks/{id}/skip` | POST | 跳过检验计划/留样/销毁（带原因） |
 | `/api/inspection/tasks/{id}/cancel` | POST | 作废任务 |
 | `/api/inspection/tasks/{id}/archive` | POST | 归档任务（仅待开始/进行中；终态不可解除） |
 
@@ -89,6 +89,7 @@
 - 生产原料请检单不关联工单，直接用请检单自身信息（被检物名称、批号、规格）生成任务，工单字段为空；此类任务只在“按任务”视图展示，批次视图按工单聚合、不包含它们。
 - 检验任务页先行创建且未关联请检单的任务，会被后续同工单+品类+批号的请检单直接关联复用。
 - 不允许跳步；留样/销毁不再按任务配置自动跳过，需通过 `skip` 接口或步骤请求的 `nextStep` 显式跳过，跳过必须写原因。
+- 检验计划可显式跳过（`skip` 接口 `stepCode=PLAN`）：不生成 `inspection_plan` 记录，任务直接进入取样，取样单的计划编号留空。
 - 每一步在同一事务内写原业务表、更新任务引用、推进 `current_step`、写 `inspection_task_step`。
 - 已实测：创建 → 请检 → 计划 → 取样 → 检验记录 → 留样 → 销毁（可选）全流程通过。
 - 已实测：请检单创建后自动生成任务（`InspectionTaskAutoCreateTest`），两张同批次请检单生成两条独立任务。

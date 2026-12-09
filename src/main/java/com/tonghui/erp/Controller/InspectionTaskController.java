@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.*;
  * │ 7  │ /api/inspection/tasks/{id}/inspection        │ POST   │ 办理检验记录      │
  * │ 8  │ /api/inspection/tasks/{id}/retention         │ POST   │ 办理留样          │
  * │ 9  │ /api/inspection/tasks/{id}/destruction       │ POST   │ 办理销毁          │
- * │ 10 │ /api/inspection/tasks/{id}/skip              │ POST   │ 跳过留样/销毁     │
+ * │ 10 │ /api/inspection/tasks/{id}/skip              │ POST   │ 跳过检验计划/留样/销毁 │
  * │ 11 │ /api/inspection/tasks/{id}/cancel            │ POST   │ 作废任务          │
  * │ 12 │ /api/inspection/tasks/{id}/archive           │ POST   │ 归档任务          │
  * └────┴──────────────────────────────────────────────┴────────┴──────────────────┘
@@ -260,14 +260,18 @@ public class InspectionTaskController extends BaseController {
     }
 
     /**
-     * 跳过留样或销毁
+     * 跳过检验计划、留样或销毁
      *
      * 示例请求：
+     * POST /api/inspection/tasks/1/skip
+     * {"stepCode":"PLAN","reason":"该品种直接取样，无需检验计划"}
+     *
+     * 也可跳过留样/销毁：
      * POST /api/inspection/tasks/1/skip
      * {"stepCode":"RETENTION","reason":"该品种不要求留样"}
      *
      * @param id      任务ID
-     * @param request 跳过请求
+     * @param request 跳过请求（stepCode 仅允许 PLAN/RETENTION/DESTRUCTION）
      * @return 任务详情
      */
     @OperationLog(module = "检验任务", type = OperationType.UPDATE, desc = "跳过检验步骤",

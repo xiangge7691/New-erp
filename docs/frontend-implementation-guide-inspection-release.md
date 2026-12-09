@@ -345,8 +345,8 @@ export function completeInspectionStep(
   })
 }
 
-/** 跳过留样/销毁 */
-export function skipInspectionStep(id: number, data: { stepCode: 'RETENTION' | 'DESTRUCTION'; reason: string }) {
+/** 跳过检验计划/留样/销毁 */
+export function skipInspectionStep(id: number, data: { stepCode: 'PLAN' | 'RETENTION' | 'DESTRUCTION'; reason: string }) {
   return request.post<InspectionTaskDetail>({
     url: `/api/inspection/tasks/${id}/skip`,
     data,
@@ -613,6 +613,7 @@ export function exportReleaseBatches(data: {
 - 每个步骤提交时可传 `nextStep` 指定办理后的目标环节；不传时按固定顺序进入下一环节。
 - 已完成的步骤只读展示 `steps[].fields`；不要重新提交。
 - 附件：步骤提交前如果业务单据尚未创建，使用 `uploadTempBusinessFile` 获取 `fileId`，把 ID 收集到表单的 `fileIds`；提交步骤时一并传给后端。
+- 检验计划：`task.currentStep === 'PLAN'` 时可显示“跳过检验计划”，调用 `skipInspectionStep(id, { stepCode: 'PLAN', reason })`；跳过后不生成检验计划，任务直接进入取样，取样单的计划编号为空。
 - 留样/销毁：
   - `task.retentionRequired === 0` 时，检验记录完成后显示“跳过留样”，调用 `skipInspectionStep(id, { stepCode: 'RETENTION', reason })`；
   - 留样完成后固定进入销毁；`task.destructionRequired === 0` 时，前端在销毁环节显示“跳过销毁”按钮（或在留样提交时传 `nextStep: 'DONE'` 直接完成），不再由后端自动跳过；
