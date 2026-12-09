@@ -86,6 +86,8 @@ class BizFileTypeTest {
                 BizFileType.PREPARATION.normalizeKind(BizFileKinds.VERIFICATION_REPORT));
         assertEquals(BizFileKinds.INBOUND_ORDER,
                 BizFileType.ACCEPTANCE_ORDER.normalizeKind(BizFileKinds.INBOUND_ORDER));
+        assertEquals(BizFileKinds.ACCEPTANCE_FILE,
+                BizFileType.ACCEPTANCE_ORDER.normalizeKind(BizFileKinds.ACCEPTANCE_FILE));
         assertEquals(BizFileKinds.OUTBOUND_ORDER,
                 BizFileType.WORK_ORDER.normalizeKind(BizFileKinds.OUTBOUND_ORDER));
         assertEquals(BizFileKinds.INTERMEDIATE_INSPECTION_REQUEST,
@@ -102,14 +104,17 @@ class BizFileTypeTest {
     // ===================================
 
     /**
-     * 空槽位：单槽位类型使用唯一槽位，多槽位类型使用 DEFAULT
+     * 空槽位：单槽位类型使用唯一槽位，多槽位类型回落到 DEFAULT
+     * <p>工单工序已扩展为双槽位（PROCESS_ATTACHMENT/PROCESS_PHOTO），不再属于单槽位类型。</p>
      */
     @Test
     void blankKindShouldResolveToDefaultOrSingleKind() {
-        assertEquals(BizFileKinds.PROCESS_ATTACHMENT,
-                BizFileType.WORK_ORDER_PROCESS_EXECUTION.normalizeKind(null));
-        assertEquals(BizFileKinds.PROCESS_ATTACHMENT,
-                BizFileType.WORK_ORDER_PROCESS_EXECUTION.normalizeKind(""));
+        assertEquals(BizFileKinds.DEFAULT,
+                BizFileType.PREPARATION_PROCESS_TEMPLATE.normalizeKind(null));
+        assertEquals(BizFileKinds.DEFAULT,
+                BizFileType.PREPARATION_PROCESS_TEMPLATE.normalizeKind(""));
+        assertEquals(BizFileKinds.DEFAULT,
+                BizFileType.INSPECTION_REQUEST.normalizeKind(null));
         assertEquals(BizFileKinds.DEFAULT,
                 BizFileType.DESTRUCTION_RECORD.normalizeKind(null));
     }
@@ -140,6 +145,8 @@ class BizFileTypeTest {
         assertEquals(1, BizFileType.WORK_ORDER_PROCESS_EXECUTION.maxCount(BizFileKinds.PROCESS_ATTACHMENT));
         assertEquals(10, BizFileType.WORK_ORDER.maxCount(BizFileKinds.BATCH_RECORD));
         assertEquals(10, BizFileType.ACCEPTANCE_ORDER.maxCount(BizFileKinds.WAYBILL));
+        assertEquals(10, BizFileType.ACCEPTANCE_ORDER.maxCount(BizFileKinds.INBOUND_ORDER));
+        assertEquals(10, BizFileType.ACCEPTANCE_ORDER.maxCount(BizFileKinds.ACCEPTANCE_FILE));
         assertEquals(10, BizFileType.INSPECTION_RECORD.maxCount(BizFileKinds.DEFAULT));
     }
 

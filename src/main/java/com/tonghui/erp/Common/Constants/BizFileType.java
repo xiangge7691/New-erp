@@ -29,7 +29,8 @@ public enum BizFileType {
     /** 货物验收单 */
     ACCEPTANCE_ORDER("ACCEPTANCE_ORDER", "acceptance_order", "acceptance_id", "货物验收单", "货物验收/验收单",
             kinds(BizFileKinds.WAYBILL, 10, BizFileKinds.INSPECTION_REPORT, 10,
-                  BizFileKinds.INVOICE, 10, BizFileKinds.INBOUND_ORDER, 10)),
+                  BizFileKinds.INVOICE, 10, BizFileKinds.INBOUND_ORDER, 10,
+                  BizFileKinds.ACCEPTANCE_FILE, 10)),
 
     // endregion
 
