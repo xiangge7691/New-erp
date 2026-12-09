@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -85,9 +86,16 @@ public class PerformanceGenerationServiceImpl implements PerformanceGenerationSe
 
     /**
      * 按工序执行记录与实际参与人生成个人绩效记录
+     * <p>
+     * 记录已存在时不再跳过，而是按最新执行数据同步实际快照：
+     * 已完工的执行记录仍可在 PC 批量保存中修改实际起止（未锁定行），参与人工时随之重算，
+     * 绩效记录的工序实际时长、个人工时与绩效工时必须跟随，否则列表上「实际起止」与
+     * 「工序实际时长」对不上。手工修改过绩效工时的记录保留手工结果。
+     * 快照值未变化时不写库，避免绩效查询按区间补生成时反复刷新修改时间/修改人。
+     * </p>
      *
      * @param executionId 工序执行记录ID
-     * @return 生成的记录数
+     * @return 新生成的记录数（同步既有记录不计入）
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -102,21 +110,26 @@ public class PerformanceGenerationServiceImpl implements PerformanceGenerationSe
             return 0;
         }
         BigDecimal processActualHours = durationHours(execution);
-        PerformanceCoefficientVersion version = activeVersion();
+        PerformanceCoefficientVersion version = null;
         int generated = 0;
         for (WorkOrderProcessExecutionParticipant participant : participants) {
             if (participant.getPersonnelId() == null) {
                 continue;
             }
-            long exists = recordMapper.selectCount(new LambdaQueryWrapper<PerformanceRecord>()
-                    .eq(PerformanceRecord::getExecutionId, executionId)
-                    .eq(PerformanceRecord::getPersonnelId, participant.getPersonnelId()));
-            if (exists > 0) {
-                continue;
-            }
             BigDecimal workHours = participant.getWorkHours() == null
                     || participant.getWorkHours().compareTo(BigDecimal.ZERO) <= 0
                     ? processActualHours : participant.getWorkHours();
+            PerformanceRecord existing = recordMapper.selectOne(new LambdaQueryWrapper<PerformanceRecord>()
+                    .eq(PerformanceRecord::getExecutionId, executionId)
+                    .eq(PerformanceRecord::getPersonnelId, participant.getPersonnelId())
+                    .last("LIMIT 1"));
+            if (existing != null) {
+                syncExistingSnapshot(existing, execution, participant, processActualHours, workHours);
+                continue;
+            }
+            if (version == null) {
+                version = activeVersion();
+            }
             BigDecimal processCoef = processCoefficient(version, execution.getProcessTypeId());
             BigDecimal personCoef = personCoefficient(version, participant.getPersonnelId());
 
@@ -147,6 +160,91 @@ public class PerformanceGenerationServiceImpl implements PerformanceGenerationSe
             generated++;
         }
         return generated;
+    }
+
+    /**
+     * 用最新执行数据同步既有绩效记录的实际快照
+     * <p>
+     * 系统生成记录同步工序实际时长、个人工时、绩效工时、归属日期与完成数量；
+     * 未手工修改过绩效工时的记录按已存储的系数快照重算绩效工时，手工修改过的保留手工结果；
+     * 手动添加记录只同步工序实际时长，不覆盖其手工工时口径。作废记录不参与同步。
+     * </p>
+     *
+     * @param record             既有绩效记录
+     * @param execution          工序执行记录（已完成）
+     * @param participant        实际参与人
+     * @param processActualHours 工序实际时长（小时）
+     * @param workHours          个人工作时间（小时）
+     */
+    private void syncExistingSnapshot(PerformanceRecord record, WorkOrderProcessExecution execution,
+                                      WorkOrderProcessExecutionParticipant participant,
+                                      BigDecimal processActualHours, BigDecimal workHours) {
+        if (Integer.valueOf(0).equals(record.getRecordStatus())) {
+            return;
+        }
+        boolean changed = false;
+        BigDecimal newProcessHours = scale2(processActualHours);
+        if (differs(record.getProcessActualHours(), newProcessHours)) {
+            record.setProcessActualHours(newProcessHours);
+            changed = true;
+        }
+        if ("系统生成".equals(record.getSource())) {
+            BigDecimal newWorkHours = scale2(workHours);
+            if (differs(record.getWorkHours(), newWorkHours)) {
+                record.setWorkHours(newWorkHours);
+                changed = true;
+            }
+            if (differs(record.getPerformanceHours(), newWorkHours)) {
+                record.setPerformanceHours(newWorkHours);
+                changed = true;
+            }
+            LocalDate actualDate = execution.getEndTime().toLocalDate();
+            if (!Objects.equals(record.getPerformanceDate(), actualDate)) {
+                record.setPerformanceDate(actualDate);
+                changed = true;
+            }
+            if (participant.getCompletedQty() != null
+                    && differs(record.getCompletedQty(), participant.getCompletedQty())) {
+                record.setCompletedQty(participant.getCompletedQty());
+                changed = true;
+            }
+            if (!Integer.valueOf(1).equals(record.getModifiedStatus())) {
+                BigDecimal newTotal = scale2(workHours
+                        .multiply(coefficientOrOne(record.getProcessCoefficient()))
+                        .multiply(coefficientOrOne(record.getPersonCoefficient())));
+                if (differs(record.getPerformanceHoursTotal(), newTotal)) {
+                    record.setPerformanceHoursTotal(newTotal);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            recordMapper.updateById(record);
+        }
+    }
+
+    /**
+     * 比较两个工时/金额是否不同（忽略小数位差异）
+     *
+     * @param left  原值
+     * @param right 新值
+     * @return 是否不同
+     */
+    private boolean differs(BigDecimal left, BigDecimal right) {
+        if (left == null || right == null) {
+            return !Objects.equals(left, right);
+        }
+        return left.compareTo(right) != 0;
+    }
+
+    /**
+     * 系数为空按 1 处理
+     *
+     * @param coefficient 系数
+     * @return 可参与计算的系数
+     */
+    private BigDecimal coefficientOrOne(BigDecimal coefficient) {
+        return coefficient == null ? BigDecimal.ONE : coefficient;
     }
 
     private BigDecimal durationHours(WorkOrderProcessExecution execution) {
