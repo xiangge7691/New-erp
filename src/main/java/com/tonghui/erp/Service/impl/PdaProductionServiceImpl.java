@@ -843,7 +843,7 @@ public class PdaProductionServiceImpl implements PdaProductionService {
 
     /**
      * 校验本次打点/提交的实际时间
-     * <p>必须落在任务配置时间窗内，且不得早于前序工序的实际结束时间；校验排除本记录原值。</p>
+     * <p>必须落在任务配置时间窗内，且本工序实际开始不得早于前序工序的实际开始时间；校验排除本记录原值。</p>
      *
      * @param execution 执行记录（已应用本次提交的起止时间）
      */
