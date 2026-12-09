@@ -87,10 +87,28 @@ public class WorkOrderExecutionTimeValidatorTest {
     }
 
     /**
-     * 实际开始早于上一道工序的实际结束 → 拒绝
+     * 实际开始早于上一道工序的实际开始 → 拒绝
      */
     @Test
-    public void testStartBeforePreviousStepEnd() {
+    public void testStartBeforePreviousStepStart() {
+        WorkOrder order = order(time(2026, 11, 11, 0, 0), time(2026, 11, 30, 0, 0));
+        WorkOrderProcessExecution previous = execution(10L, 1,
+                time(2026, 11, 11, 8, 0), time(2026, 11, 11, 12, 0));
+        when(executionMapper.selectList(any())).thenReturn(List.of(previous));
+        WorkOrderProcessExecution row = execution(11L, 2,
+                time(2026, 11, 11, 7, 0), time(2026, 11, 11, 9, 0));
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> validator.validate(order, List.of(row), Set.of()));
+        assertTrue(ex.getMessage().contains("早于上一道工序"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("实际开始"), ex.getMessage());
+    }
+
+    /**
+     * 下道实际开始晚于上道开始、但早于上道结束 → 允许（前后工序可交叉作业）
+     */
+    @Test
+    public void testStartBeforePreviousStepEndAllowed() {
         WorkOrder order = order(time(2026, 11, 11, 0, 0), time(2026, 11, 30, 0, 0));
         WorkOrderProcessExecution previous = execution(10L, 1,
                 time(2026, 11, 11, 8, 0), time(2026, 11, 11, 12, 0));
@@ -98,25 +116,40 @@ public class WorkOrderExecutionTimeValidatorTest {
         WorkOrderProcessExecution row = execution(11L, 2,
                 time(2026, 11, 11, 11, 0), time(2026, 11, 11, 13, 0));
 
+        assertDoesNotThrow(() -> validator.validate(order, List.of(row), Set.of()));
+    }
+
+    /**
+     * 多道上道工序时，下道实际开始不得早于任一上道工序的实际开始
+     */
+    @Test
+    public void testStartBeforeAnyPreviousStepStart() {
+        WorkOrder order = order(time(2026, 11, 11, 0, 0), time(2026, 11, 30, 0, 0));
+        WorkOrderProcessExecution stepOne = execution(10L, 1,
+                time(2026, 11, 11, 8, 0), time(2026, 11, 11, 10, 0));
+        WorkOrderProcessExecution stepTwo = execution(11L, 2,
+                time(2026, 11, 11, 9, 0), time(2026, 11, 11, 11, 0));
+        when(executionMapper.selectList(any())).thenReturn(List.of(stepOne, stepTwo));
+        WorkOrderProcessExecution row = execution(12L, 3,
+                time(2026, 11, 11, 8, 30), time(2026, 11, 11, 11, 0));
+
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> validator.validate(order, List.of(row), Set.of()));
         assertTrue(ex.getMessage().contains("早于上一道工序"), ex.getMessage());
     }
 
     /**
-     * 上一道工序已开始未结束（执行中）→ 不允许开始当前工序
+     * 上一道工序已开始未结束（执行中），只要本工序开始不早于上道开始 → 允许
      */
     @Test
-    public void testPreviousStepUnfinished() {
+    public void testPreviousStepRunningAllowsNextStart() {
         WorkOrder order = order(time(2026, 11, 11, 0, 0), time(2026, 11, 30, 0, 0));
         WorkOrderProcessExecution previous = execution(10L, 1, time(2026, 11, 11, 8, 0), null);
         when(executionMapper.selectList(any())).thenReturn(List.of(previous));
         WorkOrderProcessExecution row = execution(11L, 2,
                 time(2026, 11, 11, 9, 0), time(2026, 11, 11, 10, 0));
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> validator.validate(order, List.of(row), Set.of()));
-        assertTrue(ex.getMessage().contains("尚未完工"), ex.getMessage());
+        assertDoesNotThrow(() -> validator.validate(order, List.of(row), Set.of()));
     }
 
     /**
@@ -196,16 +229,16 @@ public class WorkOrderExecutionTimeValidatorTest {
     }
 
     /**
-     * 修改前序工序结束时间：晚于后续工序已登记的实际开始 → 拒绝
+     * 修改前序工序开始时间：晚于后续工序已登记的实际开始 → 拒绝
      */
     @Test
-    public void testEndAfterNextStepStart() {
+    public void testStartAfterNextStepStart() {
         WorkOrder order = order(time(2026, 11, 11, 0, 0), time(2026, 11, 30, 0, 0));
         WorkOrderProcessExecution nextStep = execution(11L, 2,
                 time(2026, 11, 11, 13, 0), null);
         when(executionMapper.selectList(any())).thenReturn(List.of(nextStep));
         WorkOrderProcessExecution row = execution(10L, 1,
-                time(2026, 11, 11, 8, 0), time(2026, 11, 11, 14, 0));
+                time(2026, 11, 11, 13, 30), time(2026, 11, 11, 14, 0));
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> validator.validate(order, List.of(row), Set.of(10L)));
@@ -227,10 +260,10 @@ public class WorkOrderExecutionTimeValidatorTest {
     }
 
     /**
-     * 完工校验：不重复校验前序工序（开工时已校验），但仍拦截晚于后续工序已开始
+     * 完工校验：结束时间不参与工序先后比较，晚于后续工序已开始也放行
      */
     @Test
-    public void testCompletionStillChecksNextStepStart() {
+    public void testCompletionIgnoresEndTimeForStepOrder() {
         WorkOrder order = order(time(2026, 11, 11, 0, 0), time(2026, 11, 30, 0, 0));
         WorkOrderProcessExecution previousOpen = execution(5L, 1, time(2026, 11, 11, 8, 0), null);
         WorkOrderProcessExecution nextStep = execution(7L, 3, time(2026, 11, 11, 20, 0), null);
@@ -238,9 +271,7 @@ public class WorkOrderExecutionTimeValidatorTest {
         WorkOrderProcessExecution row = execution(10L, 2,
                 time(2026, 11, 11, 9, 0), time(2026, 11, 11, 21, 0));
 
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> validator.validateCompletion(order, row));
-        assertTrue(ex.getMessage().contains("晚于后续工序"), ex.getMessage());
+        assertDoesNotThrow(() -> validator.validateCompletion(order, row));
     }
 
     /**
