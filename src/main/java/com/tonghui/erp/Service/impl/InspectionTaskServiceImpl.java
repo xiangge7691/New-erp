@@ -869,10 +869,8 @@ public class InspectionTaskServiceImpl extends ServiceImpl<InspectionTaskMapper,
     public InspectionTaskDtos.TaskDetail completeSampling(Long id, InspectionTaskDtos.SamplingStepRequest request) {
         InspectionTask task = getTaskOrThrow(id);
         ensureStep(task, STEP_SAMPLING);
-        if (task.getPlanRefId() == null) {
-            throw new IllegalArgumentException("请先完成检验计划");
-        }
-        InspectionPlan plan = inspectionPlanService.getById(task.getPlanRefId());
+        // 检验计划可被显式跳过：此时无计划记录，取样单的计划编号留空即可
+        InspectionPlan plan = task.getPlanRefId() == null ? null : inspectionPlanService.getById(task.getPlanRefId());
         SamplingRecord entity = new SamplingRecord();
         entity.setSamplingCode(StringUtils.hasText(request.getSamplingCode()) ? request.getSamplingCode() : samplingRecordService.generateCode());
         entity.setRelatedPlanCode(plan == null ? null : plan.getPlanCode());
@@ -1040,14 +1038,18 @@ public class InspectionTaskServiceImpl extends ServiceImpl<InspectionTaskMapper,
     @Transactional
     public InspectionTaskDtos.TaskDetail skipStep(Long id, InspectionTaskDtos.SkipStepRequest request) {
         InspectionTask task = getTaskOrThrow(id);
-        if (STEP_RETENTION.equals(request.getStepCode())) {
+        if (STEP_PLAN.equals(request.getStepCode())) {
+            // 检验计划不是所有被检品都必须：允许跳过，直接进入取样，不生成 inspection_plan 记录
+            ensureStep(task, STEP_PLAN);
+            skipStepAndMove(task, STEP_PLAN, request.getReason(), request.getNextStep());
+        } else if (STEP_RETENTION.equals(request.getStepCode())) {
             ensureStep(task, STEP_RETENTION);
             skipStepAndMove(task, STEP_RETENTION, request.getReason(), request.getNextStep());
         } else if (STEP_DESTRUCTION.equals(request.getStepCode())) {
             ensureStep(task, STEP_DESTRUCTION);
             skipStepAndMove(task, STEP_DESTRUCTION, request.getReason(), request.getNextStep());
         } else {
-            throw new IllegalArgumentException("只允许跳过留样或销毁");
+            throw new IllegalArgumentException("只允许跳过检验计划、留样或销毁");
         }
         return getTaskDetail(task.getId());
     }

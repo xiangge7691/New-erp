@@ -47,7 +47,7 @@
 | `/api/inspection/tasks/{id}/inspection` | POST | 办理检验记录 | 使用 |
 | `/api/inspection/tasks/{id}/retention` | POST | 办理留样 | 使用 |
 | `/api/inspection/tasks/{id}/destruction` | POST | 办理销毁 | 按需使用，销毁默认非必须 |
-| `/api/inspection/tasks/{id}/skip` | POST | 跳过留样/销毁 | 按配置使用 |
+| `/api/inspection/tasks/{id}/skip` | POST | 跳过检验计划/留样/销毁 | 按配置使用 |
 | `/api/inspection/tasks/{id}/cancel` | POST | 作废任务 | 按权限使用 |
 | `/api/inspection/tasks/{id}/archive` | POST | 归档任务（终态，不可解除） | 按权限使用 |
 

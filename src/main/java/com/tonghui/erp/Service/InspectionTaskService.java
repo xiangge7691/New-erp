@@ -159,7 +159,11 @@ public interface InspectionTaskService extends IService<InspectionTask> {
     InspectionTaskDtos.TaskDetail completeDestruction(Long id, InspectionTaskDtos.DestructionStepRequest request);
 
     /**
-     * 跳过留样或销毁
+     * 跳过检验计划、留样或销毁
+     * <p>
+     * 仅允许跳过上述环节；跳过的环节写入跳过原因。跳过检验计划时不生成 inspection_plan 记录，
+     * 任务直接进入取样环节。
+     * </p>
      *
      * @param id      任务ID
      * @param request 跳过请求

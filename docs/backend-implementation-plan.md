@@ -351,11 +351,11 @@ GET /api/inspection/tasks/{id}
 |------|------|------|
 | 请检 | `POST /api/inspection/tasks/{id}/request` | 创建 `inspection_request`；任务第一步 |
 | 检验计划 | `POST /api/inspection/tasks/{id}/plan` | 新建/关联 `inspection_plan`；校验请检完成 |
-| 取样 | `POST /api/inspection/tasks/{id}/sampling` | 创建 `sampling_record`；校验计划完成 |
+| 取样 | `POST /api/inspection/tasks/{id}/sampling` | 创建 `sampling_record`；校验计划完成或已跳过 |
 | 检验记录 | `POST /api/inspection/tasks/{id}/inspection` | 创建/更新 `inspection_record`；校验取样完成 |
 | 留样 | `POST /api/inspection/tasks/{id}/retention` | 创建/更新 `retained_sample`；校验检验记录完成 |
 | 销毁 | `POST /api/inspection/tasks/{id}/destruction` | 创建 `destruction_record`；校验留样完成；非必须 |
-| 跳过 | `POST /api/inspection/tasks/{id}/skip` | `{step, reason}`；仅允许留样/销毁，记录审计 |
+| 跳过 | `POST /api/inspection/tasks/{id}/skip` | `{step, reason}`；允许跳过检验计划/留样/销毁，记录审计 |
 | 作废 | `POST /api/inspection/tasks/{id}/cancel` | 状态改为已作废，保留记录 |
 
 通用请求体包含业务字段 + `remark` + `files`（可选，先保存单据再关联附件，或使用已有临时上传 sync）。

@@ -467,7 +467,7 @@ public final class InspectionTaskDtos {
     /** 跳过步骤请求 */
     @Data
     public static class SkipStepRequest {
-        /** 环节编码 */
+        /** 环节编码：PLAN（检验计划）/RETENTION（留样）/DESTRUCTION（销毁） */
         private String stepCode;
         /** 原因 */
         private String reason;
