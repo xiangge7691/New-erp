@@ -73,6 +73,7 @@ init-data:
       INSPECTION_RECORD: 请检记录
       WAYBILL: 随货清单
       INSPECTION_REPORT: 检验报告
+      ACCEPTANCE_FILE: 验收文件
       RELEASE_RECORD: 放行记录
       RETENTION_RECORD: 留样记录
       HEALTH_FILE: 健康档案

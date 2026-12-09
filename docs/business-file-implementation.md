@@ -142,6 +142,12 @@ public final class BizFileKinds {
     /** 检验报告 */
     public static final String INSPECTION_REPORT = "INSPECTION_REPORT";
 
+    /** 入库单 */
+    public static final String INBOUND_ORDER = "INBOUND_ORDER";
+
+    /** 验收文件 */
+    public static final String ACCEPTANCE_FILE = "ACCEPTANCE_FILE";
+
     /** 生产批记录 */
     public static final String BATCH_RECORD = "BATCH_RECORD";
 
@@ -233,7 +239,9 @@ public enum BizFileType {
 
     /** 货物验收单 */
     ACCEPTANCE_ORDER("ACCEPTANCE_ORDER", "acceptance_order", "acceptance_id", "货物验收单", "货物验收/验收单",
-            kinds(BizFileKinds.WAYBILL, 10, BizFileKinds.INVOICE, 10, BizFileKinds.INSPECTION_REPORT, 10)),
+            kinds(BizFileKinds.WAYBILL, 10, BizFileKinds.INSPECTION_REPORT, 10,
+                  BizFileKinds.INVOICE, 10, BizFileKinds.INBOUND_ORDER, 10,
+                  BizFileKinds.ACCEPTANCE_FILE, 10)),
 
     // endregion
 

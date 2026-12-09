@@ -36,6 +36,9 @@ public final class BizFileKinds {
     /** 入库单 */
     public static final String INBOUND_ORDER = "INBOUND_ORDER";
 
+    /** 验收文件 */
+    public static final String ACCEPTANCE_FILE = "ACCEPTANCE_FILE";
+
     /** 检验报告 */
     public static final String INSPECTION_REPORT = "INSPECTION_REPORT";
 
