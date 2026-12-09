@@ -195,6 +195,30 @@ class PerformanceGenerationServiceTest {
     }
 
     /**
+     * 人员完成数量修改后再次生成：既有绩效记录的完成数量同步为新值
+     */
+    @Test
+    void shouldSyncCompletedQtyWhenParticipantQuantityChanged() {
+        WorkOrderProcessExecution execution = executionWithDuration();
+        when(executionMapper.selectById(10L)).thenReturn(execution);
+        WorkOrderProcessExecutionParticipant participant = participant(new BigDecimal("2.83"));
+        participant.setCompletedQty(new BigDecimal("25"));
+        when(participantMapper.selectByExecutionIdsWithPersonnel(List.of(10L))).thenReturn(List.of(participant));
+
+        PerformanceRecord existing = existingRecord();
+        existing.setCompletedQty(new BigDecimal("30"));
+        when(recordMapper.selectOne(any())).thenReturn(existing);
+
+        generationService.generateForExecution(10L);
+
+        ArgumentCaptor<PerformanceRecord> captor = ArgumentCaptor.forClass(PerformanceRecord.class);
+        verify(recordMapper).updateById(captor.capture());
+        PerformanceRecord synced = captor.getValue();
+        assertEquals(0, new BigDecimal("25").compareTo(synced.getCompletedQty()));
+        verify(recordMapper, never()).insert(any());
+    }
+
+    /**
      * 快照与最新执行数据一致时不写库（避免查询补生成反复刷新修改时间/修改人）
      */
     @Test
