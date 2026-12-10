@@ -10,6 +10,7 @@ import com.tonghui.erp.Common.utils.FinishedGoodsUnitResolver;
 import com.tonghui.erp.Data.Entity.AcceptanceDetail;
 import com.tonghui.erp.Data.Entity.AcceptanceOrder;
 import com.tonghui.erp.Data.Entity.DeviationRecord;
+import com.tonghui.erp.Data.Entity.Equipment;
 import com.tonghui.erp.Data.Entity.FileRequirementConfig;
 import com.tonghui.erp.Data.Entity.InspectionRecord;
 import com.tonghui.erp.Data.Entity.InspectionRequest;
@@ -32,10 +33,13 @@ import com.tonghui.erp.Data.Entity.User;
 import com.tonghui.erp.Data.Entity.WorkOrder;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessCheck;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessExecution;
+import com.tonghui.erp.Data.Entity.WorkOrderProcessExecutionParticipant;
 import com.tonghui.erp.Data.mapper.WorkOrderMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessCheckMapper;
+import com.tonghui.erp.Data.mapper.WorkOrderProcessExecutionParticipantMapper;
 import com.tonghui.erp.Service.BatchQueryService;
 import com.tonghui.erp.Service.BusinessFileService;
+import com.tonghui.erp.Service.EquipmentService;
 import com.tonghui.erp.Service.FileRequirementService;
 import com.tonghui.erp.Service.ProductionPlanService;
 import com.tonghui.erp.Service.ReleaseBatchService;
@@ -112,6 +116,10 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
     private StockInService stockInService;
     @Autowired
     private FinishedGoodsUnitResolver finishedGoodsUnitResolver;
+    @Autowired
+    private EquipmentService equipmentService;
+    @Autowired
+    private WorkOrderProcessExecutionParticipantMapper executionParticipantMapper;
 
     // region 列表
     // ===================================
@@ -655,10 +663,16 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
     }
 
     private List<ReleaseBatchDtos.ProcessItem> processItems(BatchContext ctx) {
+        List<ReleaseBatchDtos.ProcessItem> items = new ArrayList<>();
+        if (ctx.getExecutions().isEmpty()) {
+            return items;
+        }
         Map<Long, WorkOrderProcessCheck> checkMap = ctx.getProcessChecks().stream()
                 .filter(c -> c.getExecutionId() != null)
                 .collect(Collectors.toMap(WorkOrderProcessCheck::getExecutionId, c -> c, (a, b) -> a));
-        List<ReleaseBatchDtos.ProcessItem> items = new ArrayList<>();
+        // 审核详情走的是普通 list 查询，没有设备/参与人的关联字段，这里批量补齐
+        Map<Integer, String> equipmentNames = loadEquipmentNames(ctx.getExecutions());
+        Map<Long, String> participantNames = loadParticipantNames(ctx.getExecutions());
         for (WorkOrderProcessExecution execution : ctx.getExecutions()) {
             ReleaseBatchDtos.ProcessItem item = new ReleaseBatchDtos.ProcessItem();
             item.setExecutionId(execution.getId());
@@ -675,18 +689,73 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
             item.setCheckDate(check == null ? null : check.getCheckDate());
             item.setStartTime(execution.getStartTime());
             item.setEndTime(execution.getEndTime());
-            item.setOperator(execution.getOperatorName());
+            // 操作人以工序实际参与人为准（网页端只登记参与人），未登记时回退历史 operator_name
+            String participantName = participantNames.get(execution.getId());
+            item.setOperator(StringUtils.hasText(participantName) ? participantName : execution.getOperatorName());
             item.setStatus(execution.getStatus());
             if (execution.getRoomId() != null && ctx.getRooms() != null && ctx.getRooms().get(execution.getRoomId()) != null) {
                 item.setRoomName(ctx.getRooms().get(execution.getRoomId()).getRoomName());
             }
-            item.setEquipmentName(execution.getEquipmentName());
+            String equipmentName = execution.getEquipmentId() == null
+                    ? null : equipmentNames.get(execution.getEquipmentId());
+            item.setEquipmentName(StringUtils.hasText(equipmentName)
+                    ? equipmentName : execution.getEquipmentName());
             item.setRemark(execution.getRemark());
             item.setFiles(toFiles(businessFileService.list("WORK_ORDER_PROCESS_EXECUTION",
                     execution.getId(), null, null)));
             items.add(item);
         }
         return items;
+    }
+
+    /**
+     * 批量加载工序执行记录对应的设备名称
+     * <p>执行记录的 equipment_name 不是数据库字段，“实际生产”页靠 JOIN 带出；
+     * 审核放行详情使用普通查询，需按 equipment_id 批量关联 equipment 表。</p>
+     *
+     * @param executions 工序执行记录
+     * @return 设备ID -> 设备名称
+     */
+    private Map<Integer, String> loadEquipmentNames(List<WorkOrderProcessExecution> executions) {
+        Set<Integer> equipmentIds = executions.stream()
+                .map(WorkOrderProcessExecution::getEquipmentId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (equipmentIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return equipmentService.listByIds(equipmentIds).stream()
+                .filter(equipment -> StringUtils.hasText(equipment.getEquipmentName()))
+                .collect(Collectors.toMap(Equipment::getEquipmentId, Equipment::getEquipmentName, (a, b) -> a));
+    }
+
+    /**
+     * 批量加载工序实际参与人姓名
+     * <p>网页端“实际生产”登记的操作人保存在参与人表，operator_name 仅有 PDA 提交人；
+     * 按执行记录分组后用“、”拼接，多人时主操作在前（SQL 已按 is_primary 排序）。</p>
+     *
+     * @param executions 工序执行记录
+     * @return 执行记录ID -> 参与人姓名
+     */
+    private Map<Long, String> loadParticipantNames(List<WorkOrderProcessExecution> executions) {
+        List<Long> executionIds = executions.stream()
+                .map(WorkOrderProcessExecution::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+        if (executionIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, List<String>> groupedNames = executionParticipantMapper
+                .selectByExecutionIdsWithPersonnel(executionIds).stream()
+                .filter(participant -> StringUtils.hasText(participant.getPersonnelName()))
+                .collect(Collectors.groupingBy(
+                        WorkOrderProcessExecutionParticipant::getExecutionId,
+                        LinkedHashMap::new,
+                        Collectors.mapping(WorkOrderProcessExecutionParticipant::getPersonnelName,
+                                Collectors.toList())));
+        Map<Long, String> result = new HashMap<>();
+        groupedNames.forEach((executionId, names) -> result.put(executionId, String.join("、", names)));
+        return result;
     }
 
     /**

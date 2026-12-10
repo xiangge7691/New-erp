@@ -437,7 +437,7 @@ public final class ReleaseBatchDtos {
         private LocalDateTime startTime;
         /** 结束时间 */
         private LocalDateTime endTime;
-        /** 操作人 */
+        /** 操作人（工序实际参与人，多人用“、”拼接；未登记参与人时回退提交人） */
         private String operator;
         /** 执行状态 */
         private String status;

@@ -545,9 +545,9 @@ Content-Type: application/json
 | `inspector` | 工艺查证人姓名 |
 | `checkDate` | 查证日期 |
 | `startTime` / `endTime` | 工序执行起止时间 |
-| `operator` | 操作人 |
+| `operator` | 操作人（工序实际参与人，多人用“、”拼接，主操作在前；未登记参与人时回退提交人） |
 | `status` | 工序执行状态 |
-| `room` / `equipment` | 房间 / 设备名称 |
+| `roomName` / `equipmentName` | 房间 / 设备名称（按执行记录的 `room_id` / `equipment_id` 关联主数据；设备已删除或历史记录未登记设备时为空） |
 | `remark` | 备注 |
 | `files[]` | 工序记录附件 |
 
