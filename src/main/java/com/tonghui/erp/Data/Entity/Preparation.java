@@ -179,7 +179,7 @@ public class Preparation extends AuditEntity {
      * 预计成本价（元/单位）
      * <p>
      * 用于统计图「预估成本」：预估成本 = 预计成本价 × 工单批量。
-     * 新增时必填且不可为负；存量数据为 NULL，统计时按 0 计算。
+     * 非必填，填写时不可为负；未维护时为 NULL，统计时按 0 计算。
      * </p>
      */
     @TableField(value = "estimated_cost_price")
