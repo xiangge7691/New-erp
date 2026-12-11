@@ -3,6 +3,7 @@ package com.tonghui.erp.Service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.tonghui.erp.Common.Constants.ProcessExecutionStatus;
 import com.tonghui.erp.Common.Dto.QualityPages.BatchContext;
+import com.tonghui.erp.Common.utils.AcceptanceStatusPolicy;
 import com.tonghui.erp.Data.Entity.AcceptanceDetail;
 import com.tonghui.erp.Data.Entity.AcceptanceOrder;
 import com.tonghui.erp.Data.Entity.DeviationRecord;
@@ -445,6 +446,8 @@ public class BatchQueryServiceImpl implements BatchQueryService {
 
     /**
      * 加载验收单
+     * <p>按工单编号/生产计划编号优先匹配，未命中时回退按采购单号匹配；
+     * 加载完成后过滤掉已作废验收单，避免作废单出现在审核放行的验收单列表与文件完整性统计中。</p>
      *
      * @param ctx           批次上下文
      * @param workOrderCode 工单编号（可空）
@@ -478,7 +481,10 @@ public class BatchQueryServiceImpl implements BatchQueryService {
                         .in("purchase_number", purchaseNumbers));
             }
         }
-        ctx.setAcceptances(acceptances);
+        // 已作废验收单不再参与批次聚合：审核放行的验收单列表、文件完整性统计均不应把作废单计入
+        ctx.setAcceptances(acceptances.stream()
+                .filter(acceptance -> !AcceptanceStatusPolicy.MAIN_VOIDED.equals(acceptance.getStatus()))
+                .collect(Collectors.toList()));
     }
 
     /**
