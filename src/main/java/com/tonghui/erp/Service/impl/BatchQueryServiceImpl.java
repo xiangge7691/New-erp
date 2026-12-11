@@ -228,9 +228,11 @@ public class BatchQueryServiceImpl implements BatchQueryService {
         // 物料入库（验收合格自动生成或按计划直接入库，不含成品入库）
         loadMaterialStockIns(ctx, planNumber);
 
-        // 领料
+        // 领料：已作废领料单不参与批次统计
         List<ProductionPick> picks = productionPickService.list(new QueryWrapper<ProductionPick>()
-                .eq("work_order_id", workOrder.getWorkOrderId()));
+                        .eq("work_order_id", workOrder.getWorkOrderId())).stream()
+                .filter(pick -> !isVoided(pick.getStatus()))
+                .collect(Collectors.toList());
         ctx.setPicks(picks);
         if (!picks.isEmpty()) {
             List<Long> ids = picks.stream().map(ProductionPick::getId).collect(Collectors.toList());
@@ -372,7 +374,10 @@ public class BatchQueryServiceImpl implements BatchQueryService {
         } else {
             wrapper.eq("production_plan_code", planNumber);
         }
-        List<PurchaseOrders> purchases = purchaseOrdersService.list(wrapper);
+        // 已作废采购单不参与批次统计（列表、附件完整性均不计入）
+        List<PurchaseOrders> purchases = purchaseOrdersService.list(wrapper).stream()
+                .filter(purchase -> !isVoided(purchase.getStatus()))
+                .collect(Collectors.toList());
         ctx.setPurchases(purchases);
         if (purchases.isEmpty()) {
             return;
@@ -404,7 +409,10 @@ public class BatchQueryServiceImpl implements BatchQueryService {
         } else {
             wrapper.eq("production_plan_code", planNumber);
         }
-        List<MaterialRequisitionSlip> slips = materialRequisitionSlipMapper.selectList(wrapper);
+        // 已作废领料单不参与批次统计
+        List<MaterialRequisitionSlip> slips = materialRequisitionSlipMapper.selectList(wrapper).stream()
+                .filter(slip -> !isVoided(slip.getStatus()))
+                .collect(Collectors.toList());
         ctx.setHospitalRequisitions(slips);
         if (slips.isEmpty()) {
             return;
@@ -706,13 +714,15 @@ public class BatchQueryServiceImpl implements BatchQueryService {
     private void loadFinishedStockOuts(BatchContext ctx, WorkOrder workOrder) {
         Map<Long, StockOut> result = new LinkedHashMap<>();
 
-        // 1. 销售台账关联：同一制剂的同一批号可能对应多张销售台账
+        // 1. 销售台账关联：同一制剂的同一批号可能对应多张销售台账（已作废台账不参与统计）
         List<SalesOrder> salesOrders = new ArrayList<>();
         if (StringUtils.hasText(workOrder.getPreparationCode())
                 && StringUtils.hasText(workOrder.getBatchNumber())) {
             salesOrders = salesOrderService.list(new QueryWrapper<SalesOrder>()
-                    .eq("preparation_code", workOrder.getPreparationCode())
-                    .eq("batch_number", workOrder.getBatchNumber()));
+                            .eq("preparation_code", workOrder.getPreparationCode())
+                            .eq("batch_number", workOrder.getBatchNumber())).stream()
+                    .filter(salesOrder -> !isVoided(salesOrder.getStatus()))
+                    .collect(Collectors.toList());
         }
         ctx.setSalesOrders(salesOrders);
         List<String> salesOrderCodes = salesOrders.stream()
@@ -852,6 +862,17 @@ public class BatchQueryServiceImpl implements BatchQueryService {
         if (unitId != null) {
             unitIds.add(unitId);
         }
+    }
+
+    /**
+     * 单据状态是否为已作废
+     * <p>采购单状态字段为 Object，统一转字符串比较；已作废单据不计入批次统计。</p>
+     *
+     * @param status 单据状态
+     * @return 已作废返回 true
+     */
+    private boolean isVoided(Object status) {
+        return "已作废".equals(status == null ? null : String.valueOf(status));
     }
 
     // endregion
