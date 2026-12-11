@@ -204,6 +204,8 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
                 }
             });
         }
+        // 已作废工单不参与审核放行列表与看板统计
+        wrapper.and(w -> w.ne("current_status", "已作废").or().isNull("current_status"));
         wrapper.orderByDesc("created_time", "work_order_id");
         List<WorkOrder> workOrders = workOrderMapper.selectList(wrapper);
 
@@ -1071,6 +1073,20 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * 有效成品出库单列表
+     * <p>与有效入库单口径一致：草稿与已取消的出库单不计入缺件统计</p>
+     *
+     * @param ctx 批次上下文
+     * @return 有效成品出库单列表
+     */
+    private List<StockOut> effectiveStockOuts(BatchContext ctx) {
+        return ctx.getStockOuts().stream()
+                .filter(stockOut -> !"草稿".equals(stockOut.getOutStatus())
+                        && !"已取消".equals(stockOut.getOutStatus()))
+                .collect(Collectors.toList());
+    }
+
     private int expectedCount(FileRequirementConfig config, BatchContext ctx) {
         return switch (config.getBizType()) {
             case "PRODUCTION_PLAN" -> ctx.getPlan() == null ? 0 : 1;
@@ -1084,7 +1100,7 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
             case "RELEASE_REVIEW" -> ctx.getRelease() == null ? 0 : 1;
             case "STOCK_OUT_PRODUCTION" -> ctx.getPicks().size();
             case "STOCK_IN_PRODUCT" -> effectiveStockIns(ctx).size();
-            case "STOCK_OUT_SALES" -> ctx.getStockOuts().size();
+            case "STOCK_OUT_SALES" -> effectiveStockOuts(ctx).size();
             default -> 0;
         };
     }
@@ -1114,7 +1130,7 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
                     .filter(p -> p.getId() != null && hasFile(bizType, p.getId(), kind)).count();
             case "STOCK_IN_PRODUCT" -> (int) effectiveStockIns(ctx).stream()
                     .filter(s -> hasFile(bizType, s.getInId(), kind)).count();
-            case "STOCK_OUT_SALES" -> (int) ctx.getStockOuts().stream()
+            case "STOCK_OUT_SALES" -> (int) effectiveStockOuts(ctx).stream()
                     .filter(s -> hasFile(bizType, s.getOutId(), kind)).count();
             default -> 0;
         };
@@ -1179,7 +1195,7 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
                     .filter(s -> !hasFile(bizType, s.getInId(), kind))
                     .map(s -> "成品入库单 " + s.getInCode())
                     .forEach(details::add);
-            case "STOCK_OUT_SALES" -> ctx.getStockOuts().stream()
+            case "STOCK_OUT_SALES" -> effectiveStockOuts(ctx).stream()
                     .filter(s -> !hasFile(bizType, s.getOutId(), kind))
                     .map(s -> "成品出库单 " + s.getOutCode())
                     .forEach(details::add);
