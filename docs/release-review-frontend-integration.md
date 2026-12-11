@@ -688,6 +688,7 @@ Content-Type: application/json
 
 - `OPTIONAL` 统一标记「不必传」，不进入缺件数；后端的 `fileUploaded` / `fileRequired` 已排除可选文件。
 - `CONDITIONAL` 与 `REQUIRED` 一样参与缺件判断。
+- 耒阳线上：`INSPECTION_REQUEST`（请检单）、`SAMPLING_RECORD`（取样记录）、`PURCHASE_ORDER`（采购订单）三类附件按 `OPTIONAL` 返回，缺失时 `note` 为「可空缺」，不影响放行。
 - 清单行**没有 `fileId`**；要预览具体文件，请使用证据区分组里的 `files[]`，不要为清单行虚构业务 ID。
 
 ### 3.11 合规汇总（`compliance`）

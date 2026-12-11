@@ -977,18 +977,21 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
                 continue;
             }
             int uploaded = uploadedCount(config, ctx);
+            // 耒阳线上：请检单/取样记录/采购订单附件按可选文件展示，不再提示“缺 …”
+            boolean informational = RELEASE_FILE_INFORMATIONAL_BIZ_TYPES.contains(config.getBizType());
+            boolean optional = "OPTIONAL".equals(config.getRequirement()) || informational;
             ReleaseBatchDtos.FileChecklistItem item = new ReleaseBatchDtos.FileChecklistItem();
             item.setStage(config.getStage());
             item.setLabel(StringUtils.hasText(config.getDisplayName())
                     ? config.getDisplayName() : config.getBizType() + " / " + config.getFileKind());
             item.setBizType(config.getBizType());
             item.setFileKind(config.getFileKind());
-            item.setRequirement(config.getRequirement());
+            item.setRequirement(optional ? "OPTIONAL" : config.getRequirement());
             item.setUploaded(uploaded);
             item.setTotal(expected);
             List<String> missingDetails = missingDetails(config, ctx);
             item.setMissingDetails(missingDetails);
-            if (uploaded < expected && !"OPTIONAL".equals(config.getRequirement())) {
+            if (uploaded < expected && !optional) {
                 if (!missingDetails.isEmpty()) {
                     String detailText = missingDetails.stream().limit(3).collect(Collectors.joining("、"));
                     item.setNote("缺 " + detailText
@@ -996,7 +999,7 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
                 } else {
                     item.setNote("缺 " + (expected - uploaded));
                 }
-            } else if ("OPTIONAL".equals(config.getRequirement())) {
+            } else if (optional) {
                 item.setNote("可空缺");
             }
             result.add(item);
