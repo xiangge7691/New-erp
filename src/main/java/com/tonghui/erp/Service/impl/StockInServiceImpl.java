@@ -40,6 +40,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -545,7 +547,12 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
      */
     @Override
     public StockIn getStockInById(Long stockInId) {
-        return stockInMapper.selectById(stockInId);
+        StockIn stockIn = stockInMapper.selectById(stockInId);
+        if (stockIn != null) {
+            // 详情与列表口径一致：成品入库按工单回填计划编号/标题与制剂名称
+            fillFinishedGoodsRelations(List.of(stockIn));
+        }
+        return stockIn;
     }
 
     /**
@@ -741,9 +748,15 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
             Map<String, String> preparationNameMap = loadPreparationNameMap(result.getRecords());
             for (StockIn record : result.getRecords()) {
                 if (StringUtils.hasText(record.getRelatedOrder())) {
-                    record.setPreparationName(preparationNameMap.get(record.getRelatedOrder()));
+                    // 命中验收单才覆盖，避免成品入库（关联单号为工单号）把工单回填的名称冲成 null
+                    String preparationName = preparationNameMap.get(record.getRelatedOrder());
+                    if (StringUtils.hasText(preparationName)) {
+                        record.setPreparationName(preparationName);
+                    }
                 }
             }
+            // 成品入库按工单回填计划编号/标题与制剂名称（related_order 存工单号，无法按验收单反查）
+            fillFinishedGoodsRelations(result.getRecords());
         }
 
         return result;
@@ -897,9 +910,12 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
             StockInWithDetailsDto dto = new StockInWithDetailsDto();
             BeanUtils.copyProperties(parent, dto);
             dto.setDetails(detailsMap.getOrDefault(parent.getInId(), List.of()));
-            // 回填关联制剂名称
+            // 回填关联制剂名称：命中验收单才覆盖，成品入库名称已在 queryStockIns 中按工单回填
             if (StringUtils.hasText(parent.getRelatedOrder())) {
-                dto.setPreparationName(preparationNameMap.get(parent.getRelatedOrder()));
+                String preparationName = preparationNameMap.get(parent.getRelatedOrder());
+                if (StringUtils.hasText(preparationName)) {
+                    dto.setPreparationName(preparationName);
+                }
             }
             // 回填操作人姓名/更新人姓名（取userName，空则回退userAccount）
             if (parent.getCreatedBy() != null) {
@@ -994,6 +1010,67 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
                         AcceptanceOrder::getAcceptanceCode,
                         a -> a.getPreparationName() != null ? a.getPreparationName() : "",
                         (a, b) -> a));
+    }
+
+    // endregion
+
+    // region 成品入库关联信息回填
+    // ===================================
+    // 成品入库关联信息回填
+    // ===================================
+
+    /**
+     * 回填成品入库单的关联计划编号/标题与制剂名称
+     * <p>
+     * 成品自动入库单的 related_order 存工单号，无法按验收单号反查制剂；
+     * 计划编号在工单上也不是表字段，因此统一按 work_order_id 关联工单与生产计划回填。
+     * 仅填充为空的字段，不覆盖单据已存的值，不回写数据库。
+     * </p>
+     *
+     * @param records 入库单列表
+     */
+    private void fillFinishedGoodsRelations(List<StockIn> records) {
+        List<Long> workOrderIds = records.stream()
+                .filter(r -> "成品入库".equals(r.getInType()))
+                .map(StockIn::getWorkOrderId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        if (workOrderIds.isEmpty()) {
+            return;
+        }
+        Map<Long, WorkOrder> workOrderMap = workOrderMapper.selectBatchIds(workOrderIds).stream()
+                .collect(Collectors.toMap(WorkOrder::getWorkOrderId, w -> w, (a, b) -> a));
+        Set<Long> planIds = workOrderMap.values().stream()
+                .map(WorkOrder::getPlanId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        // 生产计划主键为 Integer，统一按 Long 建索引，便于用工单 planId（Long）查找
+        Map<Long, ProductionPlan> planMap = planIds.isEmpty() ? Map.of()
+                : productionPlanMapper.selectBatchIds(planIds).stream()
+                    .collect(Collectors.toMap(p -> p.getId().longValue(), p -> p, (a, b) -> a));
+
+        for (StockIn record : records) {
+            if (!"成品入库".equals(record.getInType()) || record.getWorkOrderId() == null) {
+                continue;
+            }
+            WorkOrder workOrder = workOrderMap.get(record.getWorkOrderId());
+            if (workOrder == null) {
+                continue;
+            }
+            ProductionPlan plan = workOrder.getPlanId() == null ? null : planMap.get(workOrder.getPlanId());
+            // 计划编号只能从 production_plan 取，工单上的 planNumber 仅作查询参数
+            if (!StringUtils.hasText(record.getPlanNumber())) {
+                record.setPlanNumber(plan != null ? plan.getPlanNumber() : null);
+            }
+            if (!StringUtils.hasText(record.getPlanTitle())) {
+                record.setPlanTitle(plan != null && StringUtils.hasText(plan.getPlanName())
+                        ? plan.getPlanName() : workOrder.getPlanName());
+            }
+            if (!StringUtils.hasText(record.getPreparationName())) {
+                record.setPreparationName(workOrder.getPreparationName());
+            }
+        }
     }
 
     // endregion
