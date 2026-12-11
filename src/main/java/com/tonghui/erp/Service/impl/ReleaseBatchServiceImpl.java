@@ -92,6 +92,10 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
             "STOCK_OUT_SALES", "INSPECTION_REQUEST", "SAMPLING_RECORD", "INSPECTION_RECORD",
             "RELEASE_REVIEW");
 
+    /** 耒阳线上：请检单/取样记录/采购订单附件仅展示，不计入放行缺件与阻塞 */
+    private static final Set<String> RELEASE_FILE_INFORMATIONAL_BIZ_TYPES = Set.of(
+            "INSPECTION_REQUEST", "SAMPLING_RECORD", "PURCHASE_ORDER");
+
     @Autowired
     private WorkOrderMapper workOrderMapper;
     @Autowired
@@ -1195,7 +1199,9 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
     private FileStat fileStat(BatchContext ctx) {
         FileStat stat = new FileStat();
         for (ReleaseBatchDtos.FileChecklistItem item : fileChecklist(ctx)) {
-            if ("OPTIONAL".equals(item.getRequirement())) {
+            // 耒阳线上：请检单/取样记录/采购订单附件仅展示，不参与缺件统计
+            if ("OPTIONAL".equals(item.getRequirement())
+                    || RELEASE_FILE_INFORMATIONAL_BIZ_TYPES.contains(item.getBizType())) {
                 continue;
             }
             stat.required += item.getTotal();
