@@ -5,6 +5,7 @@ import com.tonghui.erp.Common.Dto.BusinessFile.BusinessFileDto;
 import com.tonghui.erp.Common.Dto.PagedResult;
 import com.tonghui.erp.Common.Dto.QualityPages.BatchContext;
 import com.tonghui.erp.Common.Dto.QualityPages.ProductSummaryDtos;
+import com.tonghui.erp.Common.utils.AcceptanceSourcePolicy;
 import com.tonghui.erp.Common.utils.AcceptanceStatusPolicy;
 import com.tonghui.erp.Common.utils.FinishedGoodsUnitResolver;
 import com.tonghui.erp.Common.utils.MaterialSourcePolicy;
@@ -1225,7 +1226,7 @@ public class ProductSummaryServiceImpl implements ProductSummaryService {
             return Collections.emptyList();
         }
         return ctx.getAcceptances().stream()
-                .filter(acceptance -> !"成品入库".equals(acceptance.getSourceType()))
+                .filter(AcceptanceSourcePolicy::isMaterialAcceptance)
                 .collect(Collectors.toList());
     }
 

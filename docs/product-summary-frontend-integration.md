@@ -821,6 +821,7 @@ const canExport = hasAuth('product_summary_export')
 | 文件已传 | 上述槽位中已上传至少一个文件的“单据-槽位”数 |
 | 缺件项 | 应传但未传的“单据-槽位”数 |
 | 可选文件 | `OPTIONAL` 不计入应传/已传/缺件，展示为“不必传” |
+| 验收文件 | `ACCEPTANCE_ORDER / ACCEPTANCE_FILE` 为必传；只统计非“成品入库”来源的验收单 |
 
 节点文案固定为 `单据 N 张 · 文件 x/y · 缺 m 项`，禁止把槽位数写成“缺件 m/y”。
 

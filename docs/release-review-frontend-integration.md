@@ -689,6 +689,7 @@ Content-Type: application/json
 - `OPTIONAL` 统一标记「不必传」，不进入缺件数；后端的 `fileUploaded` / `fileRequired` 已排除可选文件。
 - `CONDITIONAL` 与 `REQUIRED` 一样参与缺件判断。
 - 耒阳线上：`INSPECTION_REQUEST`（请检单）、`SAMPLING_RECORD`（取样记录）、`PURCHASE_ORDER`（采购订单）三类附件按 `OPTIONAL` 返回，缺失时 `note` 为「可空缺」，不影响放行。
+- `ACCEPTANCE_FILE`（验收文件）为必传，只统计非“成品入库”来源的验收单；缺失时计入 `fileUploaded` / `fileRequired`，清单 `note` 为「缺 验收单 YS-xxx 缺 验收文件」，并阻塞放行。
 - 清单行**没有 `fileId`**；要预览具体文件，请使用证据区分组里的 `files[]`，不要为清单行虚构业务 ID。
 
 ### 3.11 合规汇总（`compliance`）
@@ -776,6 +777,7 @@ Content-Type: application/json
 
 - 只统计批次相关业务类型，品种级资料不计入缺件。
 - `fileUploaded` / `fileRequired` 不含 `OPTIONAL`。
+- `ACCEPTANCE_ORDER / ACCEPTANCE_FILE`（验收文件）为必传，仅统计非“成品入库”来源的验收单。
 - 放行记录本身存在即视为「放行审核」已传 1，不会因为正在审核而自造缺件。
 
 ### 4.6 审核时间与审核人

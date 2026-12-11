@@ -1,10 +1,12 @@
 package com.tonghui.erp.Service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.tonghui.erp.Common.Constants.BizFileKinds;
 import com.tonghui.erp.Common.Dto.BusinessFile.BusinessFileDto;
 import com.tonghui.erp.Common.Dto.PagedResult;
 import com.tonghui.erp.Common.Dto.QualityPages.BatchContext;
 import com.tonghui.erp.Common.Dto.QualityPages.ReleaseBatchDtos;
+import com.tonghui.erp.Common.utils.AcceptanceSourcePolicy;
 import com.tonghui.erp.Common.utils.EntityUtils;
 import com.tonghui.erp.Common.utils.FinishedGoodsUnitResolver;
 import com.tonghui.erp.Data.Entity.AcceptanceDetail;
@@ -537,6 +539,7 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
             case "WAYBILL" -> "随货清单";
             case "INSPECTION_REPORT" -> "验收检验报告";
             case "INVOICE" -> "发票";
+            case "ACCEPTANCE_FILE" -> "验收文件";
             default -> kind;
         };
     }
@@ -1094,7 +1097,7 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
         return switch (config.getBizType()) {
             case "PRODUCTION_PLAN" -> ctx.getPlan() == null ? 0 : 1;
             case "PURCHASE_ORDER" -> ctx.getPurchases().size();
-            case "ACCEPTANCE_ORDER" -> ctx.getAcceptances().size();
+            case "ACCEPTANCE_ORDER" -> acceptanceDocumentsFor(config, ctx).size();
             case "WORK_ORDER" -> 1;
             case "WORK_ORDER_PROCESS_EXECUTION" -> ctx.getExecutions().size();
             case "INSPECTION_REQUEST" -> ctx.getRequests().size();
@@ -1116,7 +1119,7 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
                     && hasFile(bizType, ctx.getPlan().getId().longValue(), kind) ? 1 : 0;
             case "PURCHASE_ORDER" -> (int) ctx.getPurchases().stream()
                     .filter(p -> hasFile(bizType, p.getId(), kind)).count();
-            case "ACCEPTANCE_ORDER" -> (int) ctx.getAcceptances().stream()
+            case "ACCEPTANCE_ORDER" -> (int) acceptanceDocumentsFor(config, ctx).stream()
                     .filter(a -> hasFile(bizType, a.getAcceptanceId(), kind)).count();
             case "WORK_ORDER" -> hasFile(bizType, ctx.getWorkOrder().getWorkOrderId(), kind) ? 1 : 0;
             case "WORK_ORDER_PROCESS_EXECUTION" -> (int) ctx.getExecutions().stream()
@@ -1160,7 +1163,7 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
                     .filter(p -> !hasFile(bizType, p.getId(), kind))
                     .map(p -> "采购单 " + p.getPurchaseNumber())
                     .forEach(details::add);
-            case "ACCEPTANCE_ORDER" -> ctx.getAcceptances().stream()
+            case "ACCEPTANCE_ORDER" -> acceptanceDocumentsFor(config, ctx).stream()
                     .filter(a -> !hasFile(bizType, a.getAcceptanceId(), kind))
                     .map(a -> "验收单 " + a.getAcceptanceCode() + " 缺 " + acceptanceKindLabel(kind))
                     .forEach(details::add);
@@ -1207,6 +1210,29 @@ public class ReleaseBatchServiceImpl implements ReleaseBatchService {
             }
         }
         return details;
+    }
+
+    /**
+     * 文件完整性统计使用的验收单范围
+     * <p>
+     * 验收文件（ACCEPTANCE_FILE）只校验采购/物料验收单，排除成品入库来源；
+     * 其余验收槽位（随货清单/验收检验报告/发票等）保持原有口径，
+     * 继续使用批次聚合后的全部有效验收单。
+     * </p>
+     *
+     * @param config 文件要求配置
+     * @param ctx    批次上下文
+     * @return 参与统计的验收单列表
+     */
+    private List<AcceptanceOrder> acceptanceDocumentsFor(FileRequirementConfig config, BatchContext ctx) {
+        List<AcceptanceOrder> acceptances = ctx.getAcceptances() == null
+                ? Collections.emptyList() : ctx.getAcceptances();
+        if (!BizFileKinds.ACCEPTANCE_FILE.equals(config.getFileKind())) {
+            return acceptances;
+        }
+        return acceptances.stream()
+                .filter(AcceptanceSourcePolicy::isMaterialAcceptance)
+                .collect(Collectors.toList());
     }
 
     private boolean hasFile(String bizType, Long bizId, String kind) {
