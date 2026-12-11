@@ -197,6 +197,7 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
                 detail.setProdUnitId(stockIn.getProdUnitId());
             }
             fillDefaultDates(detail, defaultDate);
+            applyDefaultUnit(detail);
         }
         // 同入库单内同物料同批号（仓库/状态/日期/货位一致）合并为一条明细
         details = StockInDetailMergeUtils.merge(details);
@@ -365,6 +366,7 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
                         detail.setCategoryName("成品");
                     }
                     fillDefaultDates(detail, defaultDate);
+                    applyDefaultUnit(detail);
                 }
                 // 合并同物料同批号的重复明细，保证明细与库存联动口径一致
                 List<StockInDetail> mergedDetails = StockInDetailMergeUtils.merge(details);
@@ -771,6 +773,21 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
     }
 
     /**
+     * 补齐入库明细的计量单位
+     * <p>
+     * stock_in_detail.unit_name 为 NOT NULL 且无默认值，单位为空会导致插入直接失败；
+     * 成品单位依赖「包装」工序配置反查，未配置时解析结果为空，这里统一兜底为“个”
+     * </p>
+     *
+     * @param detail 入库明细
+     */
+    private void applyDefaultUnit(StockInDetail detail) {
+        if (detail != null && !StringUtils.hasText(detail.getUnitName())) {
+            detail.setUnitName("个");
+        }
+    }
+
+    /**
      * 保存入库明细并与库中已有明细合并
      * <p>
      * 处理顺序：先合并本次提交内部的重复行，再按入库单ID分组与库中已有明细比对；
@@ -784,6 +801,8 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
         if (details == null || details.isEmpty()) {
             return;
         }
+        // 单位为空时先兜底（unit_name 为非空列），再进入合并与插入
+        details.forEach(this::applyDefaultUnit);
         // 1. 合并本次提交内部的重复行（同一批提交可能包含同物料同批号的多行）
         List<StockInDetail> mergedDetails = StockInDetailMergeUtils.merge(details);
 

@@ -1373,8 +1373,10 @@ public class AcceptanceOrderServiceImpl extends ServiceImpl<AcceptanceOrderMappe
                     ? material.getMaterialName() : d.getMaterialName());
             sid.setCategoryName(material != null && StringUtils.hasText(material.getCategoryName())
                     ? material.getCategoryName() : d.getMaterialCategory());
-            sid.setUnitName(material != null && StringUtils.hasText(material.getUnitName())
-                    ? material.getUnitName() : d.getUnitName());
+            // 单位优先取物料主数据，其次验收明细；unit_name 为非空列，均为空时兜底为“个”
+            String unitName = material != null && StringUtils.hasText(material.getUnitName())
+                    ? material.getUnitName() : d.getUnitName();
+            sid.setUnitName(StringUtils.hasText(unitName) ? unitName : "个");
             sid.setBatchNumber(d.getBatchNumber());
             // 明细级入库仓库（每条物料独立选择，缺省回退单据级仓库）
             sid.setProdUnitId(d.getProdUnitId() != null ? d.getProdUnitId() : acceptance.getProdUnitId());
