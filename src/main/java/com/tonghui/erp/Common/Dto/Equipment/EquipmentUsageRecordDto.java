@@ -40,7 +40,7 @@ public class EquipmentUsageRecordDto {
     private String equipmentModel;
 
     /**
-     * 设备类型（生产设备/检验设备/环境设备/计量器具/压力容器/其他设备）
+     * 设备类型（生产设备/仪器仪表/公共设备/设施/检验设备/计量器具/压力容器）
      */
     private String equipmentType;
 

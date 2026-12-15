@@ -19,7 +19,7 @@ public class TodoItemDto {
     private Long id;
 
     /**
-     * 提醒类型：设备维保/库存预警/环境管理/人员管理
+     * 提醒类型：设备管理/仪器管理/公共设施管理/库存预警/环境管理/人员管理等
      */
     private String todoType;
 

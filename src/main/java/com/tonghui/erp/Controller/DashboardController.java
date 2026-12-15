@@ -1,6 +1,7 @@
 package com.tonghui.erp.Controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.tonghui.erp.Common.Constants.EquipmentReminderCategory;
 import com.tonghui.erp.Common.Dto.ApiResponse;
 import com.tonghui.erp.Common.Dto.PagedResult;
 import com.tonghui.erp.Common.Dto.ProductionPlanWithRecordsDto;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -484,7 +486,7 @@ public class DashboardController extends BaseController {
      * 示例请求：
      * GET /api/dashboard/todos
      *
-     * @return 待办事项列表，包含设备维保、库存预警、人员健康证、环境管理等提醒
+     * @return 待办事项列表，包含设备管理/仪器管理/公共设施管理维保提醒、库存预警、人员健康证、环境管理等提醒
      */
     @GetMapping("/todos")
     public ApiResponse<TodoListDto> getTodos() {
@@ -496,37 +498,8 @@ public class DashboardController extends BaseController {
             // 读取各类到期提醒时间范围配置（系统配置决定，默认30天）
             DashboardExpiryConfigDto expiryCfg = systemConfigService.getDashboardExpiryConfig();
 
-            // 1. 设备维保提醒
-            List<EquipmentMaintenance> upcomingMaintenance = equipmentMaintenanceService.findUpcomingMaintenance(expiryCfg.getEquipmentDays());
-            // 批量查询设备名称
-            Set<Long> equipmentIds = upcomingMaintenance.stream()
-                .map(EquipmentMaintenance::getEquipmentId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-            Map<Long, String> equipmentNameMap = new HashMap<>();
-            if (!equipmentIds.isEmpty()) {
-                equipmentService.listByIds(equipmentIds).forEach(e ->
-                    equipmentNameMap.put(e.getEquipmentId().longValue(), e.getEquipmentName()));
-            }
-            for (EquipmentMaintenance m : upcomingMaintenance) {
-                TodoItemDto todo = new TodoItemDto();
-                todo.setId(m.getMaintenanceId());
-                todo.setTodoType("设备维保");
-                String equipmentName = equipmentNameMap.getOrDefault(m.getEquipmentId(), "设备" + m.getEquipmentId());
-                if (m.getNextMaintenanceDate() != null) {
-                    long days = java.time.temporal.ChronoUnit.DAYS.between(today, m.getNextMaintenanceDate());
-                    if (days < 0) {
-                        todo.setContent(equipmentName + "已超期维保" + Math.abs(days) + "天！");
-                    } else {
-                        todo.setContent(equipmentName + "距离下次维保还有" + days + "天");
-                    }
-                    todo.setDueDate(m.getNextMaintenanceDate().toString());
-                }
-                todo.setSourceModule("设备管理");
-                todo.setLink("设备.html?openMaintenance=" + m.getEquipmentId());
-                allTodos.add(todo);
-            }
-            typeCounts.put("设备维保", (long) upcomingMaintenance.size());
+            // 1. 设备维保提醒（按设备管理 / 仪器管理 / 公共设施管理拆分为三类）
+            appendEquipmentMaintenanceTodos(allTodos, typeCounts, expiryCfg, today);
 
             // 2. 库存预警
             List<Stock> expiringStocks = stockService.list(
@@ -1129,6 +1102,149 @@ public class DashboardController extends BaseController {
     // ===================================
     // 私有辅助方法
     // ===================================
+
+    /**
+     * 追加设备维保类待办事项（设备管理 / 仪器管理 / 公共设施管理）
+     * <p>
+     * 三个模块分别使用各自的提醒天数配置，提醒窗口为 [今天-天数, 今天+天数]（含超期提醒）；
+     * 为减少数据库查询，按三类中的最大天数一次查出候选维保记录，再在内存中按各模块窗口过滤。
+     * 未匹配到设备类型（含设备已删除、类型为空或历史类型）统一兜底归入设备管理。
+     * </p>
+     *
+     * @param allTodos   待办事项总列表（追加写入）
+     * @param typeCounts 各提醒类型计数（写入三类计数）
+     * @param expiryCfg  首页到期提醒配置
+     * @param today      当前日期
+     */
+    private void appendEquipmentMaintenanceTodos(List<TodoItemDto> allTodos,
+                                                  Map<String, Long> typeCounts,
+                                                  DashboardExpiryConfigDto expiryCfg,
+                                                  LocalDate today) {
+        // 三类模块各自的提醒天数（未单独配置时回退旧版设备维保提醒天数，再缺省为默认30天）
+        int deviceDays = normalizeReminderDays(expiryCfg.getEquipmentDeviceDays(), expiryCfg.getEquipmentDays());
+        int instrumentDays = normalizeReminderDays(expiryCfg.getEquipmentInstrumentDays(), expiryCfg.getEquipmentDays());
+        int facilityDays = normalizeReminderDays(expiryCfg.getEquipmentFacilityDays(), expiryCfg.getEquipmentDays());
+        int maxDays = Math.max(deviceDays, Math.max(instrumentDays, facilityDays));
+
+        // 按最大提醒天数一次查询候选维保记录（查询结果已按下次维保日期升序）
+        List<EquipmentMaintenance> upcomingMaintenance =
+                equipmentMaintenanceService.findUpcomingMaintenance(maxDays);
+
+        // 批量查询设备，用于取设备名称与设备类型
+        Set<Long> equipmentIds = upcomingMaintenance.stream()
+                .map(EquipmentMaintenance::getEquipmentId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, Equipment> equipmentMap = new HashMap<>();
+        if (!equipmentIds.isEmpty()) {
+            equipmentService.listByIds(equipmentIds).forEach(e -> {
+                if (e.getEquipmentId() != null) {
+                    equipmentMap.put(e.getEquipmentId().longValue(), e);
+                }
+            });
+        }
+
+        // 先按枚举顺序初始化三类分组与计数占位，保证无数据时也返回 0 计数
+        Map<EquipmentReminderCategory, List<EquipmentMaintenance>> grouped = new LinkedHashMap<>();
+        for (EquipmentReminderCategory category : EquipmentReminderCategory.values()) {
+            grouped.put(category, new ArrayList<>());
+            typeCounts.put(category.getModuleName(), 0L);
+        }
+        for (EquipmentMaintenance maintenance : upcomingMaintenance) {
+            Equipment equipment = maintenance.getEquipmentId() != null
+                    ? equipmentMap.get(maintenance.getEquipmentId()) : null;
+            EquipmentReminderCategory category = EquipmentReminderCategory.resolve(
+                    equipment != null ? equipment.getEquipmentType() : null);
+            int days = resolveCategoryReminderDays(category, deviceDays, instrumentDays, facilityDays);
+            if (!isWithinReminderWindow(maintenance.getNextMaintenanceDate(), today, days)) {
+                continue;
+            }
+            grouped.get(category).add(maintenance);
+        }
+
+        // 按 设备管理 -> 仪器管理 -> 公共设施管理 顺序生成待办事项
+        for (Map.Entry<EquipmentReminderCategory, List<EquipmentMaintenance>> entry : grouped.entrySet()) {
+            EquipmentReminderCategory category = entry.getKey();
+            List<EquipmentMaintenance> records = entry.getValue();
+            for (EquipmentMaintenance m : records) {
+                TodoItemDto todo = new TodoItemDto();
+                todo.setId(m.getMaintenanceId());
+                todo.setTodoType(category.getModuleName());
+                Equipment equipment = m.getEquipmentId() != null
+                        ? equipmentMap.get(m.getEquipmentId()) : null;
+                String equipmentName = equipment != null && equipment.getEquipmentName() != null
+                        ? equipment.getEquipmentName() : "设备" + m.getEquipmentId();
+                if (m.getNextMaintenanceDate() != null) {
+                    long days = ChronoUnit.DAYS.between(today, m.getNextMaintenanceDate());
+                    if (days < 0) {
+                        todo.setContent(equipmentName + "已超期维保" + Math.abs(days) + "天！");
+                    } else {
+                        todo.setContent(equipmentName + "距离下次维保还有" + days + "天");
+                    }
+                    todo.setDueDate(m.getNextMaintenanceDate().toString());
+                }
+                todo.setSourceModule(category.getModuleName());
+                todo.setLink(category.getLink());
+                allTodos.add(todo);
+            }
+            typeCounts.put(category.getModuleName(), (long) records.size());
+        }
+    }
+
+    /**
+     * 规范化提醒天数：优先使用新配置值，缺失时回退旧版配置值，仍缺失时使用默认天数；负数按0处理
+     *
+     * @param days       新配置提醒天数
+     * @param legacyDays 旧版兼容提醒天数
+     * @return 规范化后的提醒天数
+     */
+    private int normalizeReminderDays(Integer days, Integer legacyDays) {
+        if (days != null) {
+            return Math.max(days, 0);
+        }
+        if (legacyDays != null) {
+            return Math.max(legacyDays, 0);
+        }
+        return SystemConfigService.DEFAULT_EXPIRY_DAYS;
+    }
+
+    /**
+     * 按设备维保提醒模块取对应的提醒天数
+     *
+     * @param category       提醒模块分类
+     * @param deviceDays     设备管理提醒天数
+     * @param instrumentDays 仪器管理提醒天数
+     * @param facilityDays   公共设施管理提醒天数
+     * @return 对应模块的提醒天数
+     */
+    private int resolveCategoryReminderDays(EquipmentReminderCategory category,
+                                            int deviceDays, int instrumentDays, int facilityDays) {
+        switch (category) {
+            case INSTRUMENT:
+                return instrumentDays;
+            case PUBLIC_FACILITY:
+                return facilityDays;
+            case DEVICE:
+            default:
+                return deviceDays;
+        }
+    }
+
+    /**
+     * 判断下次维保日期是否在提醒窗口内（含超期与未来天数，与原查询 ge/le 窗口一致）
+     *
+     * @param nextMaintenanceDate 下次维保日期
+     * @param today               当前日期
+     * @param days                提醒天数
+     * @return 是否在提醒窗口内
+     */
+    private boolean isWithinReminderWindow(LocalDate nextMaintenanceDate, LocalDate today, int days) {
+        if (nextMaintenanceDate == null) {
+            return false;
+        }
+        long offset = ChronoUnit.DAYS.between(today, nextMaintenanceDate);
+        return offset >= -(long) days && offset <= (long) days;
+    }
 
     /**
      * 格式化日期时间为字符串（null安全）

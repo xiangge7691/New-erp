@@ -9,7 +9,9 @@ INSERT IGNORE INTO `system_config`
   (`config_key`, `config_value`, `config_name`, `config_group`, `value_type`, `remark`, `status`, `is_deleted`, `version`)
 VALUES
   ('dashboard.expiry.stock.days',          '30', '库存效期提醒天数',     '库存管理', 'int', '首页库存有效期临近/已过期的提醒范围（天）', 1, 0, 0),
-  ('dashboard.expiry.equipment.days',      '30', '设备维保提醒天数',     '设备管理', 'int', '首页设备下次维保临近的提醒范围（天）', 1, 0, 0),
+  ('dashboard.expiry.equipment.device.days',     '30', '设备管理维保提醒天数',     '设备管理',     'int', '首页设备管理（生产设备、压力容器）下次维保临近的提醒范围（天）', 1, 0, 0),
+  ('dashboard.expiry.equipment.instrument.days', '30', '仪器管理维保提醒天数',     '仪器管理',     'int', '首页仪器管理（仪器仪表、计量器具）下次维保临近的提醒范围（天）', 1, 0, 0),
+  ('dashboard.expiry.equipment.facility.days',   '30', '公共设施管理维保提醒天数', '公共设施管理', 'int', '首页公共设施管理（公共设施/设施、检验设备）下次维保临近的提醒范围（天）', 1, 0, 0),
   ('dashboard.expiry.healthCert.days',     '30', '人员健康证提醒天数',   '人员管理', 'int', '首页人员健康证到期的提醒范围（天）', 1, 0, 0),
   ('dashboard.expiry.personnelCert.days',  '30', '人员证书提醒天数',     '人员管理', 'int', '首页人员证书到期的提醒范围（天）', 1, 0, 0),
   ('dashboard.expiry.disinfection.days',   '30', '环境消毒提醒天数',     '生产管理', 'int', '首页车间下次消毒临近的提醒范围（天）', 1, 0, 0),

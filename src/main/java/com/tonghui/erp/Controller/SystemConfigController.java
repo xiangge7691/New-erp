@@ -198,7 +198,7 @@ public class SystemConfigController extends BaseController {
      * 请求体：
      * [
      *   {"configKey": "dashboard.expiry.stock.days", "configValue": "7"},
-     *   {"configKey": "dashboard.expiry.equipment.days", "configValue": "15"}
+     *   {"configKey": "dashboard.expiry.equipment.device.days", "configValue": "15"}
      * ]
      *
      * @param items 配置项列表（每项使用 configKey 与 configValue）

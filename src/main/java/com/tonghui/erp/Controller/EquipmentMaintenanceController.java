@@ -102,7 +102,7 @@ public class EquipmentMaintenanceController extends BaseController {
      * GET /api/equipmentMaintenance?equipmentType=生产设备,检验设备&keyword=烘箱&pageIndex=0&pageSize=10
      *
      * @param equipmentId 设备ID（可选）
-     * @param equipmentType 设备类型（可选）：生产设备/检验设备/环境设备/计量器具/压力容器/其他设备，通过关联equipment表按equipment_type精确匹配；支持逗号分隔多个类型（如：生产设备,检验设备）
+     * @param equipmentType 设备类型（可选）：生产设备/仪器仪表/公共设备/设施/检验设备/计量器具/压力容器，通过关联equipment表按equipment_type精确匹配；支持逗号分隔多个类型（如：生产设备,检验设备）
      * @param maintenanceType 维保类型（可选）
      * @param keyword 关键词（可选），模糊匹配维保内容、设备编码（固定资产编号）、设备名称
      * @param maintainer 维保人（可选）

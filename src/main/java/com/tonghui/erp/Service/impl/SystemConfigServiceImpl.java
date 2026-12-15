@@ -244,7 +244,12 @@ public class SystemConfigServiceImpl extends ServiceImpl<SystemConfigMapper, Sys
         DashboardExpiryConfigDto dto = new DashboardExpiryConfigDto();
         Map<String, String> values = loadEnabledValues();
         dto.setStockDays(parseInt(values.get(KEY_STOCK_DAYS), DEFAULT_EXPIRY_DAYS));
-        dto.setEquipmentDays(parseInt(values.get(KEY_EQUIPMENT_DAYS), DEFAULT_EXPIRY_DAYS));
+        // 旧版单一设备维保提醒天数保留作为兼容回退值
+        int legacyEquipmentDays = parseInt(values.get(KEY_EQUIPMENT_DAYS), DEFAULT_EXPIRY_DAYS);
+        dto.setEquipmentDays(legacyEquipmentDays);
+        dto.setEquipmentDeviceDays(parseInt(values.get(KEY_EQUIPMENT_DEVICE_DAYS), legacyEquipmentDays));
+        dto.setEquipmentInstrumentDays(parseInt(values.get(KEY_EQUIPMENT_INSTRUMENT_DAYS), legacyEquipmentDays));
+        dto.setEquipmentFacilityDays(parseInt(values.get(KEY_EQUIPMENT_FACILITY_DAYS), legacyEquipmentDays));
         dto.setHealthCertDays(parseInt(values.get(KEY_HEALTH_CERT_DAYS), DEFAULT_EXPIRY_DAYS));
         dto.setPersonnelCertDays(parseInt(values.get(KEY_PERSONNEL_CERT_DAYS), DEFAULT_EXPIRY_DAYS));
         dto.setDisinfectionDays(parseInt(values.get(KEY_DISINFECTION_DAYS), DEFAULT_EXPIRY_DAYS));
