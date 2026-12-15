@@ -22,8 +22,14 @@ public interface SystemConfigService extends IService<SystemConfig> {
 
     /** 库存效期提醒天数 */
     String KEY_STOCK_DAYS = "dashboard.expiry.stock.days";
-    /** 设备维保提醒天数 */
+    /** 设备维保提醒天数（旧版兼容，已拆分为设备管理/仪器管理/公共设施管理三个配置） */
     String KEY_EQUIPMENT_DAYS = "dashboard.expiry.equipment.days";
+    /** 设备管理维保提醒天数（生产设备、压力容器） */
+    String KEY_EQUIPMENT_DEVICE_DAYS = "dashboard.expiry.equipment.device.days";
+    /** 仪器管理维保提醒天数（仪器仪表、计量器具） */
+    String KEY_EQUIPMENT_INSTRUMENT_DAYS = "dashboard.expiry.equipment.instrument.days";
+    /** 公共设施管理维保提醒天数（公共设施/设施、检验设备） */
+    String KEY_EQUIPMENT_FACILITY_DAYS = "dashboard.expiry.equipment.facility.days";
     /** 人员健康证提醒天数 */
     String KEY_HEALTH_CERT_DAYS = "dashboard.expiry.healthCert.days";
     /** 人员证书提醒天数 */

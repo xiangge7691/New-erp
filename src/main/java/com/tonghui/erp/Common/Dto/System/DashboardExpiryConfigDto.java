@@ -17,9 +17,24 @@ public class DashboardExpiryConfigDto {
     private Integer stockDays;
 
     /**
-     * 设备维保提醒天数
+     * 设备维保提醒天数（旧版兼容，三类未单独配置时的回退值）
      */
     private Integer equipmentDays;
+
+    /**
+     * 设备管理维保提醒天数（生产设备、压力容器）
+     */
+    private Integer equipmentDeviceDays;
+
+    /**
+     * 仪器管理维保提醒天数（仪器仪表、计量器具）
+     */
+    private Integer equipmentInstrumentDays;
+
+    /**
+     * 公共设施管理维保提醒天数（公共设施/设施、检验设备）
+     */
+    private Integer equipmentFacilityDays;
 
     /**
      * 人员健康证提醒天数

@@ -75,7 +75,7 @@ public class EquipmentUsageController extends BaseController {
      * GET /api/equipment-usage/page?equipmentType=生产设备&keyword=GD2026&pageIndex=0&pageSize=10
      *
      * @param equipmentId   设备ID（可选）
-     * @param equipmentType 设备类型（可选，精确匹配：生产设备/检验设备/环境设备/计量器具/压力容器/其他设备）
+     * @param equipmentType 设备类型（可选，精确匹配：生产设备/仪器仪表/公共设备/设施/检验设备/计量器具/压力容器）
      * @param keyword       关键字（可选，模糊匹配工单编号/批号/制剂名称/工序名称/设备名称/固定资产编号）
      * @param status        执行状态（可选，精确匹配：待执行/执行中/已完成；按开始/结束时间判定）
      * @param startDate     使用开始日期（可选，格式 yyyy-MM-dd）
