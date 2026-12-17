@@ -748,7 +748,7 @@ public class PdaProductionServiceImpl implements PdaProductionService {
         if (execution.getStartTime() != null) {
             throw new IllegalArgumentException("该工序已开始计时");
         }
-        // 中间品请检门禁：受控工序及其后续工序须检验合格后才能开始执行
+        // 中间品请检门禁：前序受控工序已完成且检验合格后，才允许开始本工序
         gateService.assertPassed(execution.getWorkOrderId(),
                 execution.getProcessTypeId(), execution.getStepOrder());
         Integer equipmentId = request.getEquipmentId() != null
@@ -783,7 +783,7 @@ public class PdaProductionServiceImpl implements PdaProductionService {
         if (execution.getEndTime() != null) {
             throw new IllegalArgumentException("该工序已结束计时");
         }
-        // 中间品请检门禁：未检验合格不得结束工序
+        // 中间品请检门禁：前序受控工序未检验合格不得结束本工序
         gateService.assertPassed(execution.getWorkOrderId(),
                 execution.getProcessTypeId(), execution.getStepOrder());
         LocalDateTime now = nowMinute();
@@ -810,7 +810,7 @@ public class PdaProductionServiceImpl implements PdaProductionService {
     @Transactional(rollbackFor = Exception.class)
     public PdaProcessDto saveDraft(Long executionId, PdaExecutionSaveRequest request) {
         WorkOrderProcessExecution execution = requireEditable(executionId);
-        // 暂存时填写实际开始/结束时间即视为进入执行，同样受门禁约束
+        // 暂存时填写实际开始/结束时间即视为进入执行，同样受前序门禁约束
         if (request.getStartTime() != null) {
             gateService.assertPassed(execution.getWorkOrderId(),
                     execution.getProcessTypeId(), execution.getStepOrder());
@@ -842,7 +842,7 @@ public class PdaProductionServiceImpl implements PdaProductionService {
                 return loadProcess(existing);
             }
         }
-        // 中间品请检门禁：提交即完工，须检验合格
+        // 中间品请检门禁：提交即完工，前序受控工序须已检验合格
         gateService.assertPassed(execution.getWorkOrderId(),
                 execution.getProcessTypeId(), execution.getStepOrder());
         validateCommon(execution, request, true);

@@ -12,6 +12,7 @@ import com.tonghui.erp.Data.Entity.RoomInfo;
 import com.tonghui.erp.Data.Entity.Unit;
 import com.tonghui.erp.Data.Entity.User;
 import com.tonghui.erp.Data.Entity.WorkOrder;
+import com.tonghui.erp.Data.Entity.WorkOrderProcessExecution;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessPlan;
 import com.tonghui.erp.Data.mapper.InspectionRecordMapper;
 import com.tonghui.erp.Data.mapper.InspectionRequestMapper;
@@ -21,6 +22,7 @@ import com.tonghui.erp.Data.mapper.ProcessTypeMapper;
 import com.tonghui.erp.Data.mapper.RoomInfoMapper;
 import com.tonghui.erp.Data.mapper.UnitMapper;
 import com.tonghui.erp.Data.mapper.UserMapper;
+import com.tonghui.erp.Data.mapper.WorkOrderProcessExecutionMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanMapper;
 import com.tonghui.erp.Service.ProcessInspectionGateService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,7 +34,9 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,12 +46,14 @@ import java.util.stream.Collectors;
 /**
  * 生产工序中间品请检门禁服务实现
  * <p>
- * 门禁口径：
+ * 门禁口径（完成后触发）：
  * <ul>
- *   <li>受控工序：工单排产计划中 require_intermediate_inspection=1 且非草稿的工序；</li>
- *   <li>放行条件：最近一次未作废的中间产品检验任务（按任务 inspection_ref_id 指向的检验记录结论，
- *       或按请检编号兜底匹配的检验记录）结论为「合格」；</li>
- *   <li>阻断范围：目标工序及其之前存在未放行的受控工序时，该目标工序不可执行。</li>
+ *   <li>受控工序：工单排产计划中 require_intermediate_inspection=1 且非草稿的工序 A；</li>
+ *   <li>受控工序 A 完成后，在 A 行提醒发起中间品请检（状态 NOT_REQUESTED/TESTING/FAILED/PASSED）；
+ *       A 尚未完成时状态为 NOT_COMPLETED，不做提醒也不阻断；</li>
+ *   <li>阻断范围：A 完成后，A 之后的所有工序（工序顺序严格大于 A）必须等 A 的中间产品检验合格
+ *       （最近一次未作废检验任务的检验记录结论为「合格」）后才能执行；</li>
+ *   <li>阻断判断只看严格前序的受控工序（stepOrder 小于目标工序），受控工序自身执行不受自身门禁阻断。</li>
  * </ul>
  * </p>
  */
@@ -77,7 +83,10 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
     /** 门禁状态：无需门禁 */
     public static final String GATE_NOT_REQUIRED = "NOT_REQUIRED";
 
-    /** 门禁状态：未请检 */
+    /** 门禁状态：受控工序尚未完成（完成后才提醒请检） */
+    public static final String GATE_NOT_COMPLETED = "NOT_COMPLETED";
+
+    /** 门禁状态：受控工序已完成，未请检 */
     public static final String GATE_NOT_REQUESTED = "NOT_REQUESTED";
 
     /** 门禁状态：检验中 */
@@ -102,6 +111,10 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
     /** 排产计划 Mapper */
     @Autowired
     private WorkOrderProcessPlanMapper planMapper;
+
+    /** 工序执行记录 Mapper（判断受控工序是否已完成） */
+    @Autowired
+    private WorkOrderProcessExecutionMapper executionMapper;
 
     /** 检验任务 Mapper */
     @Autowired
@@ -144,6 +157,14 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
 
     /**
      * 评估工单下各工序的门禁状态
+     * <p>
+     * 返回每个工序顺序对应的门禁信息：
+     * <ul>
+     *   <li>受控工序自身所在行：未完成返回 NOT_COMPLETED；完成后返回请检/检验状态（完成后提醒）；</li>
+     *   <li>受控工序之后的行：存在已完成但未检验合格的前序受控工序时返回阻断信息；
+     *       前序受控工序已合格时返回 PASSED；前序受控工序尚未完成或无受控工序时返回 NOT_REQUIRED。</li>
+     * </ul>
+     * </p>
      *
      * @param workOrderId 工单ID
      * @return 工序顺序 → 门禁状态
@@ -154,9 +175,7 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
         if (workOrderId == null) {
             return result;
         }
-        List<WorkOrderProcessPlan> plans = planMapper.selectList(
-                planQuery(workOrderId));
-        List<WorkOrderProcessPlan> activePlans = plans.stream()
+        List<WorkOrderProcessPlan> activePlans = planMapper.selectList(planQuery(workOrderId)).stream()
                 .filter(p -> !PLAN_STATUS_DRAFT.equals(p.getStatus()))
                 .sorted(Comparator.comparing(WorkOrderProcessPlan::getStepOrder,
                         Comparator.nullsLast(Comparator.naturalOrder())))
@@ -166,9 +185,8 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
         }
         List<WorkOrderProcessPlan> gatePlans = activePlans.stream()
                 .filter(p -> Integer.valueOf(1).equals(p.getRequireIntermediateInspection()))
+                .filter(p -> p.getStepOrder() != null)
                 .toList();
-
-        // 无受控工序：所有工序均为无需门禁
         if (gatePlans.isEmpty()) {
             for (WorkOrderProcessPlan plan : activePlans) {
                 if (plan.getStepOrder() != null) {
@@ -178,45 +196,50 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
             return result;
         }
 
-        // 批量加载该工单的中间产品检验任务及其请检单、检验记录
+        // 已完成工序集合（某工序全部执行行均已结束/完工锁定/PDA提交）
+        Set<Integer> completedSteps = resolveCompletedSteps(workOrderId);
         GateContext context = loadGateContext(workOrderId, gatePlans);
-        Map<Integer, InspectionGateDto> gateResults = new LinkedHashMap<>();
+        Map<Integer, GateEvaluation> gateStates = new LinkedHashMap<>();
         for (WorkOrderProcessPlan gatePlan : gatePlans) {
-            InspectionGateDto dto = evaluateGatePlan(gatePlan, context);
-            gateResults.put(gatePlan.getStepOrder(), dto);
+            boolean completed = completedSteps.contains(gatePlan.getStepOrder());
+            gateStates.put(gatePlan.getStepOrder(), new GateEvaluation(
+                    gatePlan, completed, evaluateGatePlan(gatePlan, completed, context)));
         }
 
-        // 以工单所有工序顺序（含受控工序）为评估目标，汇总其之前（含自身）的受控工序
         Set<Integer> targetSteps = activePlans.stream()
                 .map(WorkOrderProcessPlan::getStepOrder)
                 .filter(Objects::nonNull)
-                .collect(Collectors.toCollection(java.util.LinkedHashSet::new));
+                .collect(Collectors.toCollection(LinkedHashSet::new));
         for (Integer targetStep : targetSteps) {
-            List<InspectionGateDto> prefix = gateResults.entrySet().stream()
-                    .filter(e -> e.getKey() != null && e.getKey() <= targetStep)
+            // 仅严格前序的受控工序约束目标工序（受控工序自身不拦截自身）
+            List<GateEvaluation> earlierGates = gateStates.entrySet().stream()
+                    .filter(e -> e.getKey() < targetStep)
                     .sorted(Map.Entry.comparingByKey())
                     .map(Map.Entry::getValue)
                     .toList();
-            if (prefix.isEmpty()) {
-                result.put(targetStep, notRequired());
-                continue;
-            }
-            InspectionGateDto blocking = prefix.stream()
-                    .filter(g -> !Boolean.TRUE.equals(g.getPassed()))
+            GateEvaluation blocking = earlierGates.stream()
+                    .filter(g -> g.completed && !Boolean.TRUE.equals(g.dto.getPassed()))
                     .findFirst().orElse(null);
             if (blocking != null) {
-                result.put(targetStep, copyGate(blocking, true, false));
-            } else {
-                // 全部受控工序均已合格：取最近一道受控工序的结果用于提示
-                InspectionGateDto latest = prefix.get(prefix.size() - 1);
-                result.put(targetStep, copyGate(latest, true, true));
+                result.put(targetStep, downstreamBlocked(blocking));
+                continue;
             }
+            GateEvaluation ownGate = gateStates.get(targetStep);
+            if (ownGate != null) {
+                // 受控工序自身：展示完成后请检提醒（未完成时为 NOT_COMPLETED）
+                result.put(targetStep, ownGate.dto);
+                continue;
+            }
+            GateEvaluation passedGate = earlierGates.stream()
+                    .filter(g -> g.completed && Boolean.TRUE.equals(g.dto.getPassed()))
+                    .reduce((first, second) -> second).orElse(null);
+            result.put(targetStep, passedGate != null ? downstreamPassed(passedGate) : notRequired());
         }
         return result;
     }
 
     /**
-     * 评估指定工序执行前的门禁状态
+     * 评估指定工序的门禁状态（用于页面展示）
      *
      * @param workOrderId 工单ID
      * @param stepOrder   目标工序顺序
@@ -232,7 +255,7 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
     }
 
     /**
-     * 断言指定工序已通过中间品门禁
+     * 断言指定工序已通过前置中间品请检门禁
      *
      * @param workOrderId   工单ID
      * @param processTypeId 工序类型ID
@@ -240,19 +263,27 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
      */
     @Override
     public void assertPassed(Long workOrderId, Long processTypeId, Integer stepOrder) {
-        Integer resolvedStep = stepOrder;
-        if (resolvedStep == null && workOrderId != null && processTypeId != null) {
-            resolvedStep = planMapper.selectList(planQuery(workOrderId)).stream()
-                    .filter(p -> !PLAN_STATUS_DRAFT.equals(p.getStatus()))
-                    .filter(p -> Objects.equals(processTypeId, p.getProcessTypeId()))
-                    .map(WorkOrderProcessPlan::getStepOrder)
-                    .filter(Objects::nonNull)
-                    .findFirst().orElse(null);
-        }
+        assertPassed(workOrderId, processTypeId, stepOrder, null);
+    }
+
+    /**
+     * 断言指定工序已通过前置中间品请检门禁（支持预览本次批量保存将完成的工序）
+     * <p>
+     * 仅校验严格前序的受控工序：若前序受控工序已完成（或本次保存将完成）且检验未合格，则抛出阻断异常。</p>
+     *
+     * @param workOrderId            工单ID
+     * @param processTypeId          工序类型ID
+     * @param stepOrder              工序顺序
+     * @param previewCompletedSteps  本次保存将完成的工序顺序集合（可空，用于批量保存时把同批完成的受控工序计入判定）
+     */
+    @Override
+    public void assertPassed(Long workOrderId, Long processTypeId, Integer stepOrder,
+                             Set<Integer> previewCompletedSteps) {
+        Integer resolvedStep = resolveStep(workOrderId, processTypeId, stepOrder);
         if (resolvedStep == null) {
             return;
         }
-        InspectionGateDto gate = evaluate(workOrderId, resolvedStep);
+        InspectionGateDto gate = evaluateBlocking(workOrderId, resolvedStep, previewCompletedSteps);
         if (Boolean.TRUE.equals(gate.getRequired()) && !Boolean.TRUE.equals(gate.getPassed())) {
             throw new IllegalArgumentException(gate.getMessage());
         }
@@ -279,6 +310,7 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
         return planMapper.selectList(planQuery(workOrderId)).stream()
                 .filter(p -> !PLAN_STATUS_DRAFT.equals(p.getStatus()))
                 .filter(p -> Integer.valueOf(1).equals(p.getRequireIntermediateInspection()))
+                .filter(p -> p.getStepOrder() != null)
                 .sorted(Comparator.comparing(WorkOrderProcessPlan::getStepOrder,
                         Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
@@ -347,7 +379,7 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
      * 组装中间品门禁请检单（未保存）
      *
      * @param order 工单
-     * @param plan  受控工序计划
+     * @param plan  受控工序计划（已完成尚需请检的工序 A）
      * @return 请检单实体
      */
     @Override
@@ -392,7 +424,7 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
         request.setInspectionItems(StringUtils.hasText(plan.getIntermediateInspectionItems())
                 ? plan.getIntermediateInspectionItems() : DEFAULT_INSPECTION_ITEMS);
         request.setRemark("工序【" + (StringUtils.hasText(processName) ? processName
-                : String.valueOf(plan.getStepOrder())) + "】前中间品请检（系统自动生成）");
+                : String.valueOf(plan.getStepOrder())) + "】完成后中间品请检（系统自动生成）");
         return request;
     }
 
@@ -404,28 +436,41 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
     // ===================================
 
     /**
-     * 评估单个受控工序的请检/检验状态
+     * 评估单个受控工序自身的请检/检验状态（完成后提醒）
      *
-     * @param gatePlan 受控工序计划
-     * @param context  工单门禁上下文
+     * @param gatePlan  受控工序计划
+     * @param completed  受控工序是否已完成
+     * @param context    工单门禁上下文
      * @return 门禁状态
      */
-    private InspectionGateDto evaluateGatePlan(WorkOrderProcessPlan gatePlan, GateContext context) {
+    private InspectionGateDto evaluateGatePlan(WorkOrderProcessPlan gatePlan, boolean completed,
+                                               GateContext context) {
         String processName = context.processNames.get(gatePlan.getProcessTypeId());
         if (!StringUtils.hasText(processName)) {
             processName = processLabel(gatePlan);
         }
-        InspectionTask task = matchTask(gatePlan, processName, context);
-
         InspectionGateDto dto = new InspectionGateDto();
-        dto.setRequired(true);
-        dto.setPassed(false);
         dto.setProcessTypeId(gatePlan.getProcessTypeId());
         dto.setProcessName(processName);
         dto.setStepOrder(gatePlan.getStepOrder());
+        if (!completed) {
+            // 受控工序尚未完成：暂不提醒、不阻断
+            dto.setRequired(false);
+            dto.setPassed(true);
+            dto.setRequestable(false);
+            dto.setStatus(GATE_NOT_COMPLETED);
+            dto.setMessage("工序【" + processName + "】完成后需发起中间品请检");
+            return dto;
+        }
+        dto.setRequired(true);
+        dto.setPassed(false);
+        dto.setRequestable(false);
+
+        InspectionTask task = matchTask(gatePlan, processName, context);
         if (task == null) {
             dto.setStatus(GATE_NOT_REQUESTED);
-            dto.setMessage("工序【" + processName + "】执行前需完成中间品请检（尚未请检）");
+            dto.setRequestable(true);
+            dto.setMessage("工序【" + processName + "】已完成，请发起中间品请检");
             return dto;
         }
         dto.setTaskId(task.getId());
@@ -451,16 +496,164 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
                     ? "（检验记录 " + record.getInspectionCode() + "）" : ""));
         } else if (CONCLUSION_FAILED.equals(conclusion)) {
             dto.setStatus(GATE_FAILED);
+            dto.setRequestable(true);
             dto.setMessage("工序【" + processName + "】中间品检验不合格"
                     + (record != null && StringUtils.hasText(record.getInspectionCode())
                     ? "（检验记录 " + record.getInspectionCode() + "）" : "")
                     + "，请处理后重新请检");
         } else {
             dto.setStatus(GATE_TESTING);
-            dto.setMessage("工序【" + processName + "】执行前需完成中间品请检，当前检验中"
-                    + (dto.getRequestCode() != null ? "（请检单 " + dto.getRequestCode() + "）" : ""));
+            dto.setMessage("工序【" + processName + "】中间品检验中"
+                    + (dto.getRequestCode() != null ? "（请检单 " + dto.getRequestCode() + "）" : "")
+                    + "，请等待检验合格");
         }
         return dto;
+    }
+
+    /**
+     * 将已完成但未合格的前序受控工序转换为下游工序的阻断提示
+     *
+     * @param gate 前序受控工序评估结果（已完成且未放行）
+     * @return 下游工序门禁信息
+     */
+    private InspectionGateDto downstreamBlocked(GateEvaluation gate) {
+        InspectionGateDto dto = copyGate(gate.dto);
+        dto.setRequired(true);
+        dto.setPassed(false);
+        String name = gate.dto.getProcessName();
+        String message;
+        if (GATE_NOT_REQUESTED.equals(gate.dto.getStatus())) {
+            message = "前置工序【" + name + "】已完成，需发起中间品请检并检验合格后方可执行本工序";
+        } else if (GATE_TESTING.equals(gate.dto.getStatus())) {
+            message = "前置工序【" + name + "】中间品检验中"
+                    + (StringUtils.hasText(gate.dto.getRequestCode())
+                    ? "（请检单 " + gate.dto.getRequestCode() + "）" : "")
+                    + "，检验合格后方可执行本工序";
+        } else if (GATE_FAILED.equals(gate.dto.getStatus())) {
+            message = "前置工序【" + name + "】中间品检验不合格"
+                    + (StringUtils.hasText(gate.dto.getInspectionCode())
+                    ? "（检验记录 " + gate.dto.getInspectionCode() + "）" : "")
+                    + "，请处理后重新请检，检验合格后方可执行本工序";
+        } else {
+            message = "前置工序【" + name + "】中间品检验未合格，暂不可执行本工序";
+        }
+        dto.setMessage(message);
+        return dto;
+    }
+
+    /**
+     * 将已合格的前序受控工序转换为下游工序的放行提示
+     *
+     * @param gate 前序受控工序评估结果（已合格）
+     * @return 下游工序门禁信息
+     */
+    private InspectionGateDto downstreamPassed(GateEvaluation gate) {
+        InspectionGateDto dto = copyGate(gate.dto);
+        dto.setRequired(true);
+        dto.setPassed(true);
+        dto.setRequestable(false);
+        dto.setMessage("前置工序【" + gate.dto.getProcessName() + "】中间品检验合格"
+                + (StringUtils.hasText(gate.dto.getInspectionCode())
+                ? "（检验记录 " + gate.dto.getInspectionCode() + "）" : ""));
+        return dto;
+    }
+
+    /**
+     * 评估目标工序是否被前序受控工序阻断（用于执行写入校验）
+     *
+     * @param workOrderId           工单ID
+     * @param targetStep            目标工序顺序
+     * @param previewCompletedSteps 本次保存将完成的工序顺序集合（可空）
+     * @return 阻断门禁信息；未阻断返回 NOT_REQUIRED
+     */
+    private InspectionGateDto evaluateBlocking(Long workOrderId, Integer targetStep,
+                                               Set<Integer> previewCompletedSteps) {
+        if (workOrderId == null || targetStep == null) {
+            return notRequired();
+        }
+        List<WorkOrderProcessPlan> earlierGatePlans = listGatePlans(workOrderId).stream()
+                .filter(p -> p.getStepOrder() < targetStep)
+                .toList();
+        if (earlierGatePlans.isEmpty()) {
+            return notRequired();
+        }
+        Set<Integer> completedSteps = resolveCompletedSteps(workOrderId);
+        if (!CollectionUtils.isEmpty(previewCompletedSteps)) {
+            completedSteps.addAll(previewCompletedSteps);
+        }
+        GateContext context = loadGateContext(workOrderId, earlierGatePlans);
+        for (WorkOrderProcessPlan gatePlan : earlierGatePlans) {
+            if (!completedSteps.contains(gatePlan.getStepOrder())) {
+                // 前序受控工序尚未完成：不构成中间检验门禁阻断（工序先后由时间校验负责）
+                continue;
+            }
+            GateEvaluation eval = new GateEvaluation(gatePlan, true,
+                    evaluateGatePlan(gatePlan, true, context));
+            if (!Boolean.TRUE.equals(eval.dto.getPassed())) {
+                return downstreamBlocked(eval);
+            }
+        }
+        return notRequired();
+    }
+
+    /**
+     * 解析校验目标工序顺序（工序顺序为空时按工序类型兜底定位）
+     *
+     * @param workOrderId   工单ID
+     * @param processTypeId 工序类型ID
+     * @param stepOrder     工序顺序
+     * @return 工序顺序；无法解析返回 null
+     */
+    private Integer resolveStep(Long workOrderId, Long processTypeId, Integer stepOrder) {
+        if (stepOrder != null) {
+            return stepOrder;
+        }
+        if (workOrderId == null || processTypeId == null) {
+            return null;
+        }
+        return planMapper.selectList(planQuery(workOrderId)).stream()
+                .filter(p -> !PLAN_STATUS_DRAFT.equals(p.getStatus()))
+                .filter(p -> Objects.equals(processTypeId, p.getProcessTypeId()))
+                .map(WorkOrderProcessPlan::getStepOrder)
+                .filter(Objects::nonNull)
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * 计算工单已完成的工序集合
+     * <p>某工序存在执行记录且全部执行行已结束（填写结束时间、完工锁定或 PDA 提交）才视为该工序已完成。</p>
+     *
+     * @param workOrderId 工单ID
+     * @return 已完成的工序顺序集合
+     */
+    private Set<Integer> resolveCompletedSteps(Long workOrderId) {
+        List<WorkOrderProcessExecution> executions = executionMapper.selectList(
+                new QueryWrapper<WorkOrderProcessExecution>().eq("work_order_id", workOrderId));
+        if (CollectionUtils.isEmpty(executions)) {
+            return new HashSet<>();
+        }
+        Map<Integer, List<WorkOrderProcessExecution>> byStep = executions.stream()
+                .filter(e -> e.getStepOrder() != null)
+                .collect(Collectors.groupingBy(WorkOrderProcessExecution::getStepOrder));
+        Set<Integer> completed = new HashSet<>();
+        byStep.forEach((step, rows) -> {
+            if (!rows.isEmpty() && rows.stream().allMatch(this::isExecutionCompleted)) {
+                completed.add(step);
+            }
+        });
+        return completed;
+    }
+
+    /**
+     * 执行行是否已完成
+     *
+     * @param execution 执行记录
+     * @return 已结束/完工锁定/PDA 提交视为已完成
+     */
+    private boolean isExecutionCompleted(WorkOrderProcessExecution execution) {
+        return execution.getEndTime() != null
+                || Integer.valueOf(1).equals(execution.getLocked())
+                || Integer.valueOf(1).equals(execution.getPdaSubmitted());
     }
 
     /**
@@ -590,22 +783,22 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
         InspectionGateDto dto = new InspectionGateDto();
         dto.setRequired(false);
         dto.setPassed(true);
+        dto.setRequestable(false);
         dto.setStatus(GATE_NOT_REQUIRED);
         return dto;
     }
 
     /**
-     * 复制门禁结果并覆盖聚合字段
+     * 复制门禁结果
      *
-     * @param source  单工序门禁结果
-     * @param required 是否需要门禁
-     * @param passed   是否放行
+     * @param source 单工序门禁结果
      * @return 复制后的门禁信息
      */
-    private InspectionGateDto copyGate(InspectionGateDto source, boolean required, boolean passed) {
+    private InspectionGateDto copyGate(InspectionGateDto source) {
         InspectionGateDto dto = new InspectionGateDto();
-        dto.setRequired(required);
-        dto.setPassed(passed);
+        dto.setRequired(source.getRequired());
+        dto.setPassed(source.getPassed());
+        dto.setRequestable(source.getRequestable());
         dto.setStatus(source.getStatus());
         dto.setMessage(source.getMessage());
         dto.setProcessTypeId(source.getProcessTypeId());
@@ -683,6 +876,36 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
     }
 
     /**
+     * 构造工单排产计划查询条件
+     *
+     * @param workOrderId 工单ID
+     * @return 查询条件
+     */
+    private QueryWrapper<WorkOrderProcessPlan> planQuery(Long workOrderId) {
+        return new QueryWrapper<WorkOrderProcessPlan>()
+                .eq("work_order_id", workOrderId)
+                .orderByAsc("step_order");
+    }
+
+    /**
+     * 受控工序评估结果（含完成状态与门禁信息）
+     */
+    private static class GateEvaluation {
+        /** 受控工序计划 */
+        private final WorkOrderProcessPlan plan;
+        /** 受控工序是否已完成 */
+        private final boolean completed;
+        /** 受控工序自身门禁信息 */
+        private final InspectionGateDto dto;
+
+        private GateEvaluation(WorkOrderProcessPlan plan, boolean completed, InspectionGateDto dto) {
+            this.plan = plan;
+            this.completed = completed;
+            this.dto = dto;
+        }
+    }
+
+    /**
      * 工单门禁上下文（一次查询批量加载，避免逐工序查询）
      */
     private static class GateContext {
@@ -696,18 +919,6 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
         private final Map<Long, InspectionRecord> recordsById = new HashMap<>();
         /** 请检编号 → 检验记录（兜底匹配） */
         private final Map<String, InspectionRecord> recordByRequestCode = new HashMap<>();
-    }
-
-    /**
-     * 构造工单排产计划查询条件
-     *
-     * @param workOrderId 工单ID
-     * @return 查询条件
-     */
-    private QueryWrapper<WorkOrderProcessPlan> planQuery(Long workOrderId) {
-        return new QueryWrapper<WorkOrderProcessPlan>()
-                .eq("work_order_id", workOrderId)
-                .orderByAsc("step_order");
     }
 
     // endregion
