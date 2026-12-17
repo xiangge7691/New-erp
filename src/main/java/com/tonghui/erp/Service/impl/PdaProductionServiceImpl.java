@@ -13,6 +13,7 @@ import com.tonghui.erp.Common.Dto.Pda.PdaProcessDto;
 import com.tonghui.erp.Common.Dto.Pda.PdaPunchRequest;
 import com.tonghui.erp.Common.Dto.Pda.PdaRecordDto;
 import com.tonghui.erp.Common.Dto.Pda.PdaTaskDto;
+import com.tonghui.erp.Common.Dto.Production.InspectionGateDto;
 import com.tonghui.erp.Common.utils.EntityUtils;
 import com.tonghui.erp.Common.utils.WorkOrderExecutionTimeValidator;
 import com.tonghui.erp.Data.Entity.BusinessFile;
@@ -37,6 +38,7 @@ import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanBatchMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanMapper;
 import com.tonghui.erp.Service.PdaProductionService;
 import com.tonghui.erp.Service.PerformanceGenerationService;
+import com.tonghui.erp.Service.ProcessInspectionGateService;
 import com.tonghui.erp.Service.WorkOrderProcessExecutionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -112,6 +114,10 @@ public class PdaProductionServiceImpl implements PdaProductionService {
     /** 实际执行时间校验器（任务时间窗 + 工序先后） */
     @Autowired
     private WorkOrderExecutionTimeValidator executionTimeValidator;
+
+    /** 工序中间品请检门禁服务 */
+    @Autowired
+    private ProcessInspectionGateService gateService;
 
     // region 查询
 
@@ -248,6 +254,13 @@ public class PdaProductionServiceImpl implements PdaProductionService {
                         Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(WorkOrderProcessExecution::getId));
         List<PdaProcessDto> processes = buildProcesses(order, executions);
+        // 门禁信息批量透出：执行行已由查询服务填充，未生成执行行的排产批次行同样补齐
+        Map<Integer, InspectionGateDto> gateMap = gateService.evaluateByStepOrder(order.getWorkOrderId());
+        processes.forEach(p -> {
+            if (p.getInspectionGate() == null && p.getStepOrder() != null) {
+                p.setInspectionGate(gateMap.get(p.getStepOrder()));
+            }
+        });
 
         PdaTaskDto dto = new PdaTaskDto();
         dto.setWorkOrderId(order.getWorkOrderId());
@@ -551,6 +564,8 @@ public class PdaProductionServiceImpl implements PdaProductionService {
                 return x;
             }).collect(Collectors.toList()));
         }
+        // 门禁信息由查询服务按工单批量评估后挂在执行记录上，直接透出
+        dto.setInspectionGate(execution.getInspectionGate());
         return dto;
     }
 
@@ -733,6 +748,9 @@ public class PdaProductionServiceImpl implements PdaProductionService {
         if (execution.getStartTime() != null) {
             throw new IllegalArgumentException("该工序已开始计时");
         }
+        // 中间品请检门禁：受控工序及其后续工序须检验合格后才能开始执行
+        gateService.assertPassed(execution.getWorkOrderId(),
+                execution.getProcessTypeId(), execution.getStepOrder());
         Integer equipmentId = request.getEquipmentId() != null
                 ? request.getEquipmentId() : execution.getEquipmentId();
         Equipment equipment = requireEquipment(equipmentId);
@@ -765,6 +783,9 @@ public class PdaProductionServiceImpl implements PdaProductionService {
         if (execution.getEndTime() != null) {
             throw new IllegalArgumentException("该工序已结束计时");
         }
+        // 中间品请检门禁：未检验合格不得结束工序
+        gateService.assertPassed(execution.getWorkOrderId(),
+                execution.getProcessTypeId(), execution.getStepOrder());
         LocalDateTime now = nowMinute();
         if (!now.isAfter(execution.getStartTime())) {
             throw new IllegalArgumentException("结束时间必须晚于开始时间");
@@ -789,6 +810,11 @@ public class PdaProductionServiceImpl implements PdaProductionService {
     @Transactional(rollbackFor = Exception.class)
     public PdaProcessDto saveDraft(Long executionId, PdaExecutionSaveRequest request) {
         WorkOrderProcessExecution execution = requireEditable(executionId);
+        // 暂存时填写实际开始/结束时间即视为进入执行，同样受门禁约束
+        if (request.getStartTime() != null) {
+            gateService.assertPassed(execution.getWorkOrderId(),
+                    execution.getProcessTypeId(), execution.getStepOrder());
+        }
         validateCommon(execution, request, false);
         applyFields(execution, request);
         if (StringUtils.hasText(request.getDeviceNo())) {
@@ -816,6 +842,9 @@ public class PdaProductionServiceImpl implements PdaProductionService {
                 return loadProcess(existing);
             }
         }
+        // 中间品请检门禁：提交即完工，须检验合格
+        gateService.assertPassed(execution.getWorkOrderId(),
+                execution.getProcessTypeId(), execution.getStepOrder());
         validateCommon(execution, request, true);
         long photoCount = businessFileMapper.selectCount(
                 new QueryWrapper<BusinessFile>()

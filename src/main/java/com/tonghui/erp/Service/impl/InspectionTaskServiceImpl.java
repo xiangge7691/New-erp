@@ -1185,6 +1185,13 @@ public class InspectionTaskServiceImpl extends ServiceImpl<InspectionTaskMapper,
             if (task.getStartTime() == null) {
                 task.setStartTime(request.getRequestTime());
             }
+            // 中间品门禁请检：补写工序引用，供工序执行门禁按工单+工序定位任务
+            if (task.getProcessTypeId() == null && request.getProcessTypeId() != null) {
+                task.setProcessTypeId(request.getProcessTypeId());
+            }
+            if (task.getStepOrder() == null && request.getStepOrder() != null) {
+                task.setStepOrder(request.getStepOrder());
+            }
             updateById(task);
         }
 
@@ -1229,6 +1236,8 @@ public class InspectionTaskServiceImpl extends ServiceImpl<InspectionTaskMapper,
         }
         task.setBatchNo(batchNo);
         task.setItemCategory(itemCategory);
+        task.setProcessTypeId(request.getProcessTypeId());
+        task.setStepOrder(request.getStepOrder());
         task.setObjectName(StringUtils.hasText(request.getInspectionItemName())
                 ? request.getInspectionItemName() : (workOrder == null ? null : workOrder.getPreparationName()));
         String spec = request.getSpec();

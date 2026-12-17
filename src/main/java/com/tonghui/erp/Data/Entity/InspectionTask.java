@@ -76,6 +76,14 @@ public class InspectionTask extends AuditEntity {
     @TableField(value = "object_name")
     private String objectName;
 
+    /** 对应工序类型ID（中间品门禁请检时由请检单带出） */
+    @TableField(value = "process_type_id")
+    private Long processTypeId;
+
+    /** 对应工序顺序（中间品门禁请检时由请检单带出） */
+    @TableField(value = "step_order")
+    private Integer stepOrder;
+
     /** 规格 */
     @TableField(value = "spec")
     private String spec;

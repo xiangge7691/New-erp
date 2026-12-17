@@ -95,6 +95,24 @@ public class InspectionRequest extends AuditEntity {
     private String batchNumber;
 
     /**
+     * 请检所在工序类型ID（受控工序请检时自动带出，用于门禁按工单+工序定位检验任务）
+     */
+    @TableField(value = "process_type_id")
+    private Long processTypeId;
+
+    /**
+     * 请检所在工序顺序
+     */
+    @TableField(value = "step_order")
+    private Integer stepOrder;
+
+    /**
+     * 是否中间品门禁请检：1是/0否
+     */
+    @TableField(value = "gate_flag")
+    private Integer gateFlag;
+
+    /**
      * 规格（按制剂编码带出）
      */
     @TableField(value = "spec")

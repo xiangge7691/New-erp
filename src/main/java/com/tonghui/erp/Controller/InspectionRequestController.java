@@ -6,12 +6,16 @@ import com.tonghui.erp.Common.Constants.OperationType;
 import com.tonghui.erp.Common.Dto.ApiResponse;
 import com.tonghui.erp.Common.annotation.OperationLog;
 import com.tonghui.erp.Common.Dto.PagedResult;
+import com.tonghui.erp.Common.Dto.Production.GateInspectionCreateDto;
+import com.tonghui.erp.Common.Dto.Production.InspectionGateDto;
 import com.tonghui.erp.Data.Entity.InspectionRequest;
 import com.tonghui.erp.Data.Entity.Preparation;
 import com.tonghui.erp.Data.Entity.RoomInfo;
 import com.tonghui.erp.Data.Entity.WorkOrder;
+import com.tonghui.erp.Data.Entity.WorkOrderProcessPlan;
 import com.tonghui.erp.Data.mapper.PreparationMapper;
 import com.tonghui.erp.Service.InspectionRequestService;
+import com.tonghui.erp.Service.ProcessInspectionGateService;
 import com.tonghui.erp.Service.RoomInfoService;
 import com.tonghui.erp.Service.WorkOrderService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -67,6 +71,10 @@ public class InspectionRequestController extends BaseController {
     /** 房间信息服务（请检部门下拉） */
     @Autowired
     private RoomInfoService roomInfoService;
+
+    /** 工序中间品请检门禁服务（请检单自动关联受控工序、一键发起门禁请检） */
+    @Autowired
+    private ProcessInspectionGateService gateService;
 
     // endregion
 
@@ -190,6 +198,26 @@ public class InspectionRequestController extends BaseController {
             if (request == null) {
                 return error("请求参数不能为空");
             }
+            // 中间品门禁请检：命中受控工序时自动回填工序引用与门禁标记
+            if (request.getGateFlag() == null) {
+                request.setGateFlag(0);
+            }
+            if (request.getWorkOrderId() != null) {
+                WorkOrderProcessPlan gatePlan = gateService.matchGatePlan(request.getWorkOrderId(),
+                        request.getProcessTypeId(), request.getStepOrder(), request.getProcessName());
+                if (gatePlan != null) {
+                    if (request.getProcessTypeId() == null) {
+                        request.setProcessTypeId(gatePlan.getProcessTypeId());
+                    }
+                    if (request.getStepOrder() == null) {
+                        request.setStepOrder(gatePlan.getStepOrder());
+                    }
+                    if (!StringUtils.hasText(request.getItemCategory())) {
+                        request.setItemCategory("中间产品");
+                    }
+                    request.setGateFlag(1);
+                }
+            }
             if (!StringUtils.hasText(request.getInspectionItemName())) {
                 return error("被检物名称不能为空");
             }
@@ -249,6 +277,76 @@ public class InspectionRequestController extends BaseController {
             }
         } catch (Exception ex) {
             return exception(ex, "创建请检记录");
+        }
+    }
+
+    /**
+     * 受控工序一键发起中间品请检
+     * <p>
+     * 针对配置了中间品请检门禁的工序（制剂工序模板 require_intermediate_inspection=1），
+     * 后端按工单与受控工序计划自动组装请检单（被检品属性=中间产品、工序、默认检验项目、
+     * 配置室作为请检部门、当前登录人作为请检人），保存后自动生成检验任务进入检验流程。
+     * 已检验合格或已有检验中的请检时拒绝重复发起。
+     * </p>
+     *
+     * 示例请求：
+     * POST /api/inspection-request/gate-submit
+     * Content-Type: application/json
+     * {
+     *   "workOrderId": 1,
+     *   "stepOrder": 3
+     * }
+     *
+     * @param dto 门禁请检请求（workOrderId 必填，processTypeId 与 stepOrder 至少传一个）
+     * @return 创建后的请检记录（含自动生成的请检编号与检验任务）
+     */
+    @OperationLog(module = "请检单", type = OperationType.CREATE, desc = "发起中间品门禁请检",
+            businessType = "INSPECTION_REQUEST", businessId = "#result.data.id")
+    @PostMapping("/gate-submit")
+    public ApiResponse<InspectionRequest> createGateRequest(@RequestBody GateInspectionCreateDto dto) {
+        try {
+            if (dto == null || dto.getWorkOrderId() == null) {
+                return error("工单ID不能为空");
+            }
+            if (dto.getProcessTypeId() == null && dto.getStepOrder() == null) {
+                return error("工序类型ID与工序顺序不能同时为空");
+            }
+            WorkOrder order = workOrderService.getById(dto.getWorkOrderId());
+            if (order == null || Integer.valueOf(1).equals(order.getIsDeleted())) {
+                return error("生产任务不存在");
+            }
+            WorkOrderProcessPlan gatePlan = gateService.findGatePlan(
+                    order.getWorkOrderId(), dto.getProcessTypeId(), dto.getStepOrder());
+            if (gatePlan == null) {
+                return error("该工序未配置中间品请检门禁，或排产计划尚未正式保存");
+            }
+            InspectionGateDto gate = gateService.evaluate(order.getWorkOrderId(), gatePlan.getStepOrder());
+            if ("PASSED".equals(gate.getStatus())) {
+                return error("该工序中间品检验已合格，无需重复请检");
+            }
+            if ("TESTING".equals(gate.getStatus())) {
+                return error("该工序已有检验中的中间品请检"
+                        + (gate.getRequestCode() != null ? "（请检单 " + gate.getRequestCode() + "）" : ""));
+            }
+            InspectionRequest request = gateService.buildGateInspectionRequest(order, gatePlan);
+            request.setInspectionCode(inspectionRequestService.generateCode());
+            // 含DuplicateKeyException重试机制（最多3次）
+            int attempts = 0;
+            while (true) {
+                try {
+                    inspectionRequestService.createWithTask(request);
+                    return success(request, "中间品请检已提交并生成检验任务");
+                } catch (DuplicateKeyException e) {
+                    if (++attempts >= 3) {
+                        return error("请检编号生成冲突，请稍后重试");
+                    }
+                    // 事务回滚后自增ID仍残留在实体上，重试前必须清空
+                    request.setId(null);
+                    request.setInspectionCode(inspectionRequestService.generateCode());
+                }
+            }
+        } catch (Exception ex) {
+            return exception(ex, "发起中间品请检");
         }
     }
 

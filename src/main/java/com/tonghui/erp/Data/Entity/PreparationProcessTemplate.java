@@ -104,6 +104,19 @@ public class PreparationProcessTemplate extends AuditEntity {
     private String keyProcessParams;
 
     /**
+     * 该工序执行前是否需中间品请检并检验合格：1是/0否
+     * <p>为 1 时，工单执行该工序（及后续工序）前必须存在对应的中间品请检且检验结论为合格</p>
+     */
+    @TableField(value = "require_intermediate_inspection")
+    private Integer requireIntermediateInspection;
+
+    /**
+     * 中间品请检默认检验项目（顿号分隔，发起门禁请检时带入）
+     */
+    @TableField(value = "intermediate_inspection_items")
+    private String intermediateInspectionItems;
+
+    /**
      * 配置室名称快照（由 room_id 反填，仅用于展示，不再作为关联依据）
      */
     @TableField(value = "room_desc")
