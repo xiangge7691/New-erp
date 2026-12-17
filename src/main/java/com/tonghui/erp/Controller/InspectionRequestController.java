@@ -281,12 +281,13 @@ public class InspectionRequestController extends BaseController {
     }
 
     /**
-     * 受控工序一键发起中间品请检
+     * 受控工序完成后一键发起中间品请检
      * <p>
-     * 针对配置了中间品请检门禁的工序（制剂工序模板 require_intermediate_inspection=1），
-     * 后端按工单与受控工序计划自动组装请检单（被检品属性=中间产品、工序、默认检验项目、
-     * 配置室作为请检部门、当前登录人作为请检人），保存后自动生成检验任务进入检验流程。
-     * 已检验合格或已有检验中的请检时拒绝重复发起。
+     * 针对配置了中间品请检门禁的工序（制剂工序模板 require_intermediate_inspection=1，
+     * 含义为「本工序完成后需中间品请检并检验合格，方可执行下道工序」），仅在该受控工序
+     * 已完成（全部执行行已结束/完工锁定/PDA 提交）后允许发起。后端按工单与受控工序计划自动
+     * 组装请检单（被检品属性=中间产品、工序、默认检验项目、配置室作为请检部门、当前登录人作为
+     * 请检人），保存后自动生成检验任务进入检验流程；已检验合格或已有检验中的请检时拒绝重复发起。
      * </p>
      *
      * 示例请求：
@@ -297,7 +298,7 @@ public class InspectionRequestController extends BaseController {
      *   "stepOrder": 3
      * }
      *
-     * @param dto 门禁请检请求（workOrderId 必填，processTypeId 与 stepOrder 至少传一个）
+     * @param dto 门禁请检请求（workOrderId 必填，processTypeId 与 stepOrder 至少传一个，指向受控工序 A）
      * @return 创建后的请检记录（含自动生成的请检编号与检验任务）
      */
     @OperationLog(module = "请检单", type = OperationType.CREATE, desc = "发起中间品门禁请检",
@@ -321,6 +322,10 @@ public class InspectionRequestController extends BaseController {
                 return error("该工序未配置中间品请检门禁，或排产计划尚未正式保存");
             }
             InspectionGateDto gate = gateService.evaluate(order.getWorkOrderId(), gatePlan.getStepOrder());
+            if ("NOT_COMPLETED".equals(gate.getStatus())) {
+                String processName = gate.getProcessName() != null ? gate.getProcessName() : "该工序";
+                return error("工序【" + processName + "】尚未完成，完成后才能发起中间品请检");
+            }
             if ("PASSED".equals(gate.getStatus())) {
                 return error("该工序中间品检验已合格，无需重复请检");
             }

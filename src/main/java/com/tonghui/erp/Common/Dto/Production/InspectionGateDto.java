@@ -5,27 +5,37 @@ import lombok.Data;
 /**
  * 工序中间品请检门禁信息
  * <p>
- * 用于生产任务/工序执行查询接口向前端透出某道工序的门禁状态，
- * 前端据此展示提醒并禁用未放行工序的执行操作；后端写入执行记录时以同样口径做强校验。
+ * 用于生产任务/工序执行查询接口向前端透出工序的门禁状态：
+ * <ul>
+ *   <li>受控工序 A 所在行（stepOrder == 本行工序顺序）：A 未完成时 status=NOT_COMPLETED；
+ *       A 完成后返回请检/检验状态用于提醒（NOT_REQUESTED/TESTING/FAILED/PASSED）；</li>
+ *   <li>受控工序 A 之后的行（stepOrder 指向 A 的顺序，小于本行工序顺序）：
+ *       前序受控工序已完成但未检验合格时 required=true、passed=false，用于阻断提示；
+ *       已合格时 passed=true；前序受控工序尚未完成或无受控工序时返回 NOT_REQUIRED。</li>
+ * </ul>
  * </p>
  */
 @Data
 public class InspectionGateDto {
 
-    /** 是否需要门禁（该工序或之前存在受控工序） */
+    /** 是否需要门禁（含阻断或完成后提醒） */
     private Boolean required;
 
     /**
      * 门禁状态：
-     * NOT_REQUIRED（无需门禁）/ NOT_REQUESTED（未请检）/
-     * TESTING（检验中）/ PASSED（检验合格）/ FAILED（检验不合格）
+     * NOT_REQUIRED（无需门禁）/ NOT_COMPLETED（受控工序尚未完成）/
+     * NOT_REQUESTED（受控工序已完成未请检）/ TESTING（检验中）/
+     * PASSED（检验合格）/ FAILED（检验不合格）
      */
     private String status;
 
-    /** 是否已放行（可执行） */
+    /** 是否已放行/无阻断（受控工序未完成、无需门禁或检验合格时为 true） */
     private Boolean passed;
 
-    /** 前端提醒文案（不通过时为阻断原因） */
+    /** 当前是否允许发起/重新发起中间品请检（受控工序已完成且未请检或不合格时为 true） */
+    private Boolean requestable;
+
+    /** 前端提醒文案（阻断时为阻断原因） */
     private String message;
 
     /** 阻断/关联的受控工序类型ID */

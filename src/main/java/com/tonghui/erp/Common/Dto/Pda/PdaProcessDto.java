@@ -105,6 +105,6 @@ public class PdaProcessDto {
     /** 实际参与人 */
     private List<PdaParticipantDto> participants;
 
-    /** 中间品请检门禁信息（受控工序或其后工序返回，前端据此提示与禁用） */
+    /** 中间品请检门禁信息（受控工序返回完成后请检提醒，其后工序返回阻断/放行信息，前端据此提示与禁用） */
     private com.tonghui.erp.Common.Dto.Production.InspectionGateDto inspectionGate;
 }

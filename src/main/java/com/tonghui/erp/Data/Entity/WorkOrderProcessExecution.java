@@ -352,7 +352,7 @@ public class WorkOrderProcessExecution extends AuditEntity {
 
     /**
      * 中间品请检门禁信息（不映射数据库，查询时填充）
-     * <p>受控工序及后续工序会返回门禁状态与提醒文案，完成/锁定行不阻断</p>
+     * <p>受控工序返回完成后请检提醒（未完成 NOT_COMPLETED），其后续工序返回阻断/放行信息</p>
      */
     @TableField(exist = false)
     private com.tonghui.erp.Common.Dto.Production.InspectionGateDto inspectionGate;

@@ -2,7 +2,9 @@ package com.tonghui.erp.Service;
 
 import com.tonghui.erp.Common.Dto.Production.InspectionGateDto;
 import com.tonghui.erp.Data.Entity.InspectionRecord;
+import com.tonghui.erp.Data.Entity.InspectionRequest;
 import com.tonghui.erp.Data.Entity.InspectionTask;
+import com.tonghui.erp.Data.Entity.WorkOrderProcessExecution;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessPlan;
 import com.tonghui.erp.Data.mapper.InspectionRecordMapper;
 import com.tonghui.erp.Data.mapper.InspectionRequestMapper;
@@ -12,6 +14,7 @@ import com.tonghui.erp.Data.mapper.ProcessTypeMapper;
 import com.tonghui.erp.Data.mapper.RoomInfoMapper;
 import com.tonghui.erp.Data.mapper.UnitMapper;
 import com.tonghui.erp.Data.mapper.UserMapper;
+import com.tonghui.erp.Data.mapper.WorkOrderProcessExecutionMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanMapper;
 import com.tonghui.erp.Service.impl.ProcessInspectionGateServiceImpl;
 import org.junit.jupiter.api.Test;
@@ -22,8 +25,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,8 +39,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
- * 生产工序中间品请检门禁单元测试
- * <p>覆盖：未配置门禁、未请检、检验中、检验合格放行、不合格阻断、最近一次任务优先与后续工序连带阻断</p>
+ * 生产工序中间品请检门禁单元测试（完成后触发口径）
+ * <p>覆盖：未配置门禁、受控工序未完成、未请检、检验中、检验合格、不合格最新任务优先、
+ * 批量同时完成受控工序与下道工序时的预览判定。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -43,6 +49,8 @@ class ProcessInspectionGateServiceTest {
 
     @Mock
     private WorkOrderProcessPlanMapper planMapper;
+    @Mock
+    private WorkOrderProcessExecutionMapper executionMapper;
     @Mock
     private InspectionTaskMapper taskMapper;
     @Mock
@@ -78,87 +86,142 @@ class ProcessInspectionGateServiceTest {
     }
 
     /**
-     * 受控工序未请检：本身及后续工序均不可执行
+     * 受控工序尚未完成：本工序为 NOT_COMPLETED（不提醒不阻断），下道工序不受门禁阻断
      */
     @Test
-    void shouldBlockWhenGateNotRequested() {
+    void shouldNotRemindOrBlockWhenGateProcessNotCompleted() {
         when(planMapper.selectList(any())).thenReturn(List.of(
                 plan(1L, 1, 0), plan(2L, 2, 1), plan(3L, 3, 0)));
-        when(taskMapper.selectList(any())).thenReturn(List.of());
+        when(executionMapper.selectList(any())).thenReturn(List.of(
+                execution(2, false)));
 
-        // 受控工序之前的工序不受影响
-        InspectionGateDto before = gateService.evaluate(100L, 1);
-        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUIRED, before.getStatus());
-        assertTrue(before.getPassed());
+        InspectionGateDto own = gateService.evaluate(100L, 2);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_COMPLETED, own.getStatus());
+        assertEquals(Boolean.FALSE, own.getRequired());
+        assertEquals(Boolean.TRUE, own.getPassed());
+        assertEquals(Boolean.FALSE, own.getRequestable());
 
-        // 受控工序本身阻断
-        InspectionGateDto gate = gateService.evaluate(100L, 2);
-        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, gate.getStatus());
-        assertFalse(gate.getPassed());
-        assertTrue(gate.getMessage().contains("尚未请检"));
+        InspectionGateDto downstream = gateService.evaluate(100L, 3);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUIRED, downstream.getStatus());
+        assertTrue(downstream.getPassed());
 
-        // 后续工序连带阻断
-        InspectionGateDto after = gateService.evaluate(100L, 3);
-        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, after.getStatus());
-        assertFalse(after.getPassed());
-
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> gateService.assertPassed(100L, 2L, 2));
-        assertTrue(ex.getMessage().contains("中间品请检"));
+        assertDoesNotThrow(() -> gateService.assertPassed(100L, 2L, 2));
+        assertDoesNotThrow(() -> gateService.assertPassed(100L, 3L, 3));
     }
 
     /**
-     * 已有请检但尚无合格结论（待检/检验中）：阻断
+     * 受控工序存在未完成的批次执行行：整体视为未完成
+     */
+    @Test
+    void shouldTreatGateProcessIncompleteWhenAnyExecutionUnfinished() {
+        when(planMapper.selectList(any())).thenReturn(List.of(
+                plan(2L, 2, 1), plan(3L, 3, 0)));
+        when(executionMapper.selectList(any())).thenReturn(List.of(
+                execution(2, true), execution(2, false)));
+
+        InspectionGateDto own = gateService.evaluate(100L, 2);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_COMPLETED, own.getStatus());
+        InspectionGateDto downstream = gateService.evaluate(100L, 3);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUIRED, downstream.getStatus());
+        assertDoesNotThrow(() -> gateService.assertPassed(100L, 2L, 3));
+    }
+
+    /**
+     * 受控工序已完成但未请检：本工序提醒请检，下道工序阻断
+     */
+    @Test
+    void shouldRemindGateProcessAndBlockDownstreamWhenNotRequested() {
+        when(planMapper.selectList(any())).thenReturn(List.of(
+                plan(1L, 1, 0), plan(2L, 2, 1), plan(3L, 3, 0)));
+        when(executionMapper.selectList(any())).thenReturn(List.of(execution(2, true)));
+        when(taskMapper.selectList(any())).thenReturn(List.of());
+
+        // 受控工序自身：提醒请检
+        InspectionGateDto own = gateService.evaluate(100L, 2);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, own.getStatus());
+        assertEquals(Boolean.TRUE, own.getRequired());
+        assertEquals(Boolean.FALSE, own.getPassed());
+        assertEquals(Boolean.TRUE, own.getRequestable());
+        assertTrue(own.getMessage().contains("已完成，请发起中间品请检"));
+
+        // 下道工序：阻断
+        InspectionGateDto downstream = gateService.evaluate(100L, 3);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, downstream.getStatus());
+        assertEquals(Boolean.TRUE, downstream.getRequired());
+        assertEquals(Boolean.FALSE, downstream.getPassed());
+        assertTrue(downstream.getMessage().contains("前置工序"));
+        assertTrue(downstream.getMessage().contains("执行本工序"));
+
+        // 受控工序自身执行/完工不被自身门禁阻断
+        assertDoesNotThrow(() -> gateService.assertPassed(100L, 2L, 2));
+        // 下道工序阻断
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> gateService.assertPassed(100L, 3L, 3));
+        assertTrue(ex.getMessage().contains("前置工序"));
+    }
+
+    /**
+     * 已有请检但尚无合格结论（待检/检验中）：本工序提醒、下道工序阻断且不可重复请检
      */
     @Test
     void shouldBlockWhenInspectionTesting() {
-        when(planMapper.selectList(any())).thenReturn(List.of(plan(2L, 2, 1)));
+        when(planMapper.selectList(any())).thenReturn(List.of(plan(2L, 2, 1), plan(3L, 3, 0)));
+        when(executionMapper.selectList(any())).thenReturn(List.of(execution(2, true)));
         InspectionTask task = task(11L, 2, 21L, 31L, "RW-001");
         when(taskMapper.selectList(any())).thenReturn(List.of(task));
         when(requestMapper.selectBatchIds(any())).thenReturn(List.of(request(31L, "RW-001")));
         when(recordMapper.selectBatchIds(any())).thenReturn(List.of(
                 record(21L, "JY-001", "待检")));
 
-        InspectionGateDto gate = gateService.evaluate(100L, 2);
-        assertEquals(ProcessInspectionGateServiceImpl.GATE_TESTING, gate.getStatus());
-        assertFalse(gate.getPassed());
-        assertEquals("RW-001", gate.getRequestCode());
-        assertTrue(gate.getMessage().contains("检验中"));
+        InspectionGateDto own = gateService.evaluate(100L, 2);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_TESTING, own.getStatus());
+        assertEquals(Boolean.FALSE, own.getPassed());
+        assertEquals(Boolean.FALSE, own.getRequestable());
+        assertEquals("RW-001", own.getRequestCode());
+        assertTrue(own.getMessage().contains("检验中"));
+
+        InspectionGateDto downstream = gateService.evaluate(100L, 3);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_TESTING, downstream.getStatus());
+        assertFalse(downstream.getPassed());
         assertThrows(IllegalArgumentException.class,
-                () -> gateService.assertPassed(100L, 2L, 2));
+                () -> gateService.assertPassed(100L, 2L, 3));
     }
 
     /**
-     * 检验合格：受控工序及后续工序放行
+     * 检验合格：受控工序及下道工序放行
      */
     @Test
     void shouldPassWhenConclusionQualified() {
         when(planMapper.selectList(any())).thenReturn(List.of(
                 plan(2L, 2, 1), plan(3L, 3, 0)));
+        when(executionMapper.selectList(any())).thenReturn(List.of(execution(2, true)));
         InspectionTask task = task(11L, 2, 21L, 31L, "RW-001");
         when(taskMapper.selectList(any())).thenReturn(List.of(task));
         when(recordMapper.selectBatchIds(any())).thenReturn(List.of(
                 record(21L, "JY-001", "合格")));
 
-        InspectionGateDto gate = gateService.evaluate(100L, 2);
-        assertEquals(ProcessInspectionGateServiceImpl.GATE_PASSED, gate.getStatus());
-        assertTrue(gate.getPassed());
-        assertEquals("JY-001", gate.getInspectionCode());
-        assertEquals("合格", gate.getConclusion());
+        InspectionGateDto own = gateService.evaluate(100L, 2);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_PASSED, own.getStatus());
+        assertTrue(own.getPassed());
+        assertEquals("JY-001", own.getInspectionCode());
+        assertEquals("合格", own.getConclusion());
 
-        // 后续工序同样放行
         Map<Integer, InspectionGateDto> all = gateService.evaluateByStepOrder(100L);
         assertTrue(all.get(3).getPassed());
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_PASSED, all.get(3).getStatus());
+        assertTrue(all.get(3).getMessage().contains("检验合格"));
+
         assertDoesNotThrow(() -> gateService.assertPassed(100L, 2L, 2));
-        assertDoesNotThrow(() -> gateService.assertPassed(100L, 3L, 3));
+        assertDoesNotThrow(() -> gateService.assertPassed(100L, 2L, 3));
     }
 
     /**
-     * 检验不合格：阻断；重新请检以最近一次任务为准
+     * 检验不合格：阻断且可重新请检；重新请检以最近一次任务为准
      */
     @Test
     void shouldBlockWhenConclusionFailedAndUseLatestTask() {
-        when(planMapper.selectList(any())).thenReturn(List.of(plan(2L, 2, 1)));
+        when(planMapper.selectList(any())).thenReturn(List.of(plan(2L, 2, 1), plan(3L, 3, 0)));
+        when(executionMapper.selectList(any())).thenReturn(List.of(execution(2, true)));
         // 任务按 ID 倒序返回：最新一次（12）不合格，历史（11）合格
         InspectionTask latest = task(12L, 2, 22L, 32L, "RW-002");
         InspectionTask older = task(11L, 2, 21L, 31L, "RW-001");
@@ -167,13 +230,34 @@ class ProcessInspectionGateServiceTest {
                 record(22L, "JY-002", "不合格"),
                 record(21L, "JY-001", "合格")));
 
-        InspectionGateDto gate = gateService.evaluate(100L, 2);
-        assertEquals(ProcessInspectionGateServiceImpl.GATE_FAILED, gate.getStatus());
-        assertFalse(gate.getPassed());
-        assertEquals("JY-002", gate.getInspectionCode());
-        assertTrue(gate.getMessage().contains("不合格"));
+        InspectionGateDto own = gateService.evaluate(100L, 2);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_FAILED, own.getStatus());
+        assertEquals(Boolean.FALSE, own.getPassed());
+        assertEquals(Boolean.TRUE, own.getRequestable());
+        assertEquals("JY-002", own.getInspectionCode());
+        assertTrue(own.getMessage().contains("不合格"));
+
+        InspectionGateDto downstream = gateService.evaluate(100L, 3);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_FAILED, downstream.getStatus());
+        assertFalse(downstream.getPassed());
+        assertTrue(downstream.getMessage().contains("重新请检"));
         assertThrows(IllegalArgumentException.class,
-                () -> gateService.assertPassed(100L, 2L, 2));
+                () -> gateService.assertPassed(100L, 2L, 3));
+    }
+
+    /**
+     * 批量保存预览：数据库尚未标记受控工序完成，但本次保存将完成 A 并开始下游 T，应阻断 T
+     */
+    @Test
+    void shouldBlockDownstreamWithPreviewCompletedGateStep() {
+        when(planMapper.selectList(any())).thenReturn(List.of(plan(2L, 2, 1), plan(3L, 3, 0)));
+        when(executionMapper.selectList(any())).thenReturn(List.of(execution(2, false)));
+        when(taskMapper.selectList(any())).thenReturn(List.of());
+        when(processTypeMapper.selectBatchIds(any())).thenReturn(List.of());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> gateService.assertPassed(100L, 2L, 3, Set.of(2)));
+        assertTrue(ex.getMessage().contains("前置工序"));
     }
 
     // region 测试数据构造
@@ -190,6 +274,21 @@ class ProcessInspectionGateServiceTest {
         plan.setStatus("已保存");
         plan.setRequireIntermediateInspection(requireGate);
         return plan;
+    }
+
+    /**
+     * 构造工序执行记录
+     */
+    private WorkOrderProcessExecution execution(int stepOrder, boolean completed) {
+        WorkOrderProcessExecution execution = new WorkOrderProcessExecution();
+        execution.setId((long) stepOrder);
+        execution.setWorkOrderId(100L);
+        execution.setStepOrder(stepOrder);
+        execution.setStartTime(LocalDateTime.now().minusHours(1));
+        if (completed) {
+            execution.setEndTime(LocalDateTime.now());
+        }
+        return execution;
     }
 
     /**
@@ -222,9 +321,8 @@ class ProcessInspectionGateServiceTest {
     /**
      * 构造请检单
      */
-    private com.tonghui.erp.Data.Entity.InspectionRequest request(Long id, String code) {
-        com.tonghui.erp.Data.Entity.InspectionRequest request =
-                new com.tonghui.erp.Data.Entity.InspectionRequest();
+    private InspectionRequest request(Long id, String code) {
+        InspectionRequest request = new InspectionRequest();
         request.setId(id);
         request.setInspectionCode(code);
         return request;

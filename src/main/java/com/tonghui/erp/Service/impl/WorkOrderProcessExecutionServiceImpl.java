@@ -150,7 +150,8 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
 
     /**
      * 批量填充工序中间品请检门禁信息
-     * <p>受控工序及后续工序返回门禁状态与提醒文案，前端据此展示提醒并禁用未放行工序的执行</p>
+     * <p>受控工序返回完成后请检提醒（未完成 NOT_COMPLETED）；其后续工序返回阻断/放行信息，
+     * 前端据此展示提醒并禁用被阻断工序的执行</p>
      *
      * @param executions 执行记录列表（同一工单）
      */
@@ -491,14 +492,29 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         executionTimeValidator.validate(order, rows, overwrittenIds);
 
-        // 5.1 中间品请检门禁校验：本次进入执行（首次或修改登记开始时间）的工序必须已检验合格
+        // 5.1 中间品请检门禁校验：前序受控工序已完成且检验未合格时，不得进入本工序执行
+        //     批量保存可能同时把受控工序 A 保存为已完成并开始下道工序 T，需把本次将完成的工序计入判定
+        Set<Long> toDeleteIds = toDelete.stream().map(WorkOrderProcessExecution::getId)
+                .collect(Collectors.toSet());
+        List<WorkOrderProcessExecution> effectiveRows = new ArrayList<>(rows);
+        existingList.stream()
+                .filter(old -> !incomingIds.contains(old.getId()) && !toDeleteIds.contains(old.getId()))
+                .forEach(effectiveRows::add);
+        Set<Integer> previewCompletedSteps = effectiveRows.stream()
+                .filter(e -> e.getStepOrder() != null)
+                .collect(Collectors.groupingBy(WorkOrderProcessExecution::getStepOrder))
+                .entrySet().stream()
+                .filter(entry -> entry.getValue().stream().allMatch(this::isExecutionCompletedForGate))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
         for (WorkOrderProcessExecution execution : rows) {
             WorkOrderProcessExecution before = execution.getId() == null ? null : existingMap.get(execution.getId());
             boolean enteringExecution = execution.getStartTime() != null
                     && (before == null || before.getStartTime() == null
                     || !before.getStartTime().equals(execution.getStartTime()));
             if (enteringExecution) {
-                gateService.assertPassed(workOrderId, execution.getProcessTypeId(), execution.getStepOrder());
+                gateService.assertPassed(workOrderId, execution.getProcessTypeId(),
+                        execution.getStepOrder(), previewCompletedSteps);
             }
         }
 
@@ -929,7 +945,7 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
         if (execution.getStartTime() == null) {
             throw new IllegalArgumentException("请先填写实际开始时间");
         }
-        // 完工同样受中间品请检门禁约束：未检验合格不得完工交付下道工序
+        // 完工同样受前置中间品请检门禁约束：前序受控工序检验未合格不得完工
         gateService.assertPassed(execution.getWorkOrderId(),
                 execution.getProcessTypeId(), execution.getStepOrder());
         LocalDateTime end = endTime != null ? endTime : LocalDateTime.now();
@@ -967,7 +983,22 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
         // 按批次下全部执行记录的完成情况刷新批次状态，多个执行行分次完工时不会提前标记已完工
         refreshPlanBatchStatus(execution.getPlanBatchId());
         execution.setParticipants(participantMapper.selectByExecutionIdsWithPersonnel(List.of(executionId)));
+        // 返回最新门禁信息：若本工序为受控工序，完工后即带出「请发起中间品请检」提醒
+        execution.setInspectionGate(gateService.evaluate(execution.getWorkOrderId(), execution.getStepOrder()));
         return execution;
+    }
+
+    /**
+     * 判断执行行是否已完成（用于门禁中受控工序完成状态判定）
+     *
+     * @param execution 执行记录
+     * @return 已结束/完工锁定/PDA 提交/状态已完成 视为已完成
+     */
+    private boolean isExecutionCompletedForGate(WorkOrderProcessExecution execution) {
+        return execution.getEndTime() != null
+                || Integer.valueOf(1).equals(execution.getLocked())
+                || Integer.valueOf(1).equals(execution.getPdaSubmitted())
+                || ProcessExecutionStatus.COMPLETED.equals(execution.getStatus());
     }
 
     /**
