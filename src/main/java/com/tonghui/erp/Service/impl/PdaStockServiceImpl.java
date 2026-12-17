@@ -784,9 +784,12 @@ public class PdaStockServiceImpl implements PdaStockService {
         LocalDateTime toTime = to == null ? null : to.plusDays(1).atStartOfDay();
         List<PdaStockRecordDto> records = new ArrayList<>();
 
+        // 仅保留 PDA 整单确认的单据（PC 端新增/确认的单据不写确认字段）
         List<StockIn> stockIns = stockInMapper.selectList(new LambdaQueryWrapper<StockIn>()
                 .eq(StockIn::getIsDeleted, 0)
                 .eq(StockIn::getInStatus, "已入库")
+                .isNotNull(StockIn::getConfirmBy)
+                .isNotNull(StockIn::getConfirmTime)
                 .orderByDesc(StockIn::getInDate));
         for (StockIn stockIn : stockIns) {
             PdaStockRecordDto dto = new PdaStockRecordDto();
@@ -810,6 +813,8 @@ public class PdaStockServiceImpl implements PdaStockService {
         List<StockOut> stockOuts = stockOutMapper.selectList(new LambdaQueryWrapper<StockOut>()
                 .eq(StockOut::getIsDeleted, 0)
                 .eq(StockOut::getOutStatus, "已出库")
+                .isNotNull(StockOut::getConfirmBy)
+                .isNotNull(StockOut::getConfirmTime)
                 .orderByDesc(StockOut::getOutDate));
         for (StockOut stockOut : stockOuts) {
             PdaStockRecordDto dto = new PdaStockRecordDto();

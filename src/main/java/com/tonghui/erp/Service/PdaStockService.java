@@ -115,7 +115,7 @@ public interface PdaStockService {
     PdaStockTaskDetailDto confirm(String type, Long id, PdaStockConfirmRequest request);
 
     /**
-     * 作业记录
+     * 作业记录（仅含 PDA 确认的入库/出库及 PDA 补打/手工录入，排除 PC 端单据）
      *
      * @param keyword   关键字
      * @param type      类型
