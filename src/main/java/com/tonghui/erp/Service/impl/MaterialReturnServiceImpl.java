@@ -259,8 +259,15 @@ public class MaterialReturnServiceImpl implements MaterialReturnService {
             dto.setMaterialCode(detail.getMaterialCode());
             dto.setMaterialName(detail.getMaterialName());
             dto.setBatchNumber(detail.getBatchNumber());
-            dto.setReturnQty(detail.getActualArrivalQty() != null
-                    ? detail.getActualArrivalQty() : detail.getQuantity());
+            // 退货数量 = 基准数量（实际到货数量，未填时取采购数量）− 取样数量，与入库数量口径一致
+            BigDecimal baseQty = detail.getActualArrivalQty() != null
+                    ? detail.getActualArrivalQty() : detail.getQuantity();
+            if (baseQty != null) {
+                BigDecimal samplingQty = detail.getSamplingQty() != null
+                        ? detail.getSamplingQty() : BigDecimal.ZERO;
+                BigDecimal returnQty = baseQty.subtract(samplingQty);
+                dto.setReturnQty(returnQty.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : returnQty);
+            }
             dto.setSupplier(detail.getSupplier());
             dto.setReturnReason(detail.getReturnReason());
             dto.setReturnRemark(detail.getReturnRemark());

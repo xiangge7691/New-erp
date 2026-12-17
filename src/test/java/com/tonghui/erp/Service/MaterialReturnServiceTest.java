@@ -146,6 +146,29 @@ public class MaterialReturnServiceTest {
     }
 
     /**
+     * 测试退货数量口径：退货数量 = 采购数量 − 取样数量
+     * <p>待退货明细录入取样数量 0.100 后，列表退货数量应为 1.500 − 0.100 = 1.400</p>
+     */
+    @Test
+    @Transactional
+    public void testSearchReturnQtyExcludesSampling() {
+        AcceptanceOrder acceptance = createFailAcceptance("TEST-MR-SMP-001", "取样后退货");
+        Long detailId = acceptanceOrderService.getDetailsByAcceptanceId(acceptance.getAcceptanceId())
+                .get(0).getDetailId();
+        AcceptanceDetail withSampling = new AcceptanceDetail();
+        withSampling.setDetailId(detailId);
+        withSampling.setSamplingQty(new BigDecimal("0.100"));
+        acceptanceOrderService.updateAcceptanceDetails(List.of(withSampling));
+
+        MaterialReturnQueryDto query = new MaterialReturnQueryDto();
+        PagedResult<MaterialReturnItemDto> result = materialReturnService.searchItems(query);
+        MaterialReturnItemDto item = findByAcceptanceCode(result, "TEST-MR-SMP-001");
+        assertNotNull(item, "待退货明细应出现在退货列表");
+        assertEquals(0, new BigDecimal("1.400").compareTo(item.getReturnQty()),
+                "退货数量应为采购数量减取样数量");
+    }
+
+    /**
      * 测试退货：明细 待退货 → 已退货，重复退货与错误状态被拒绝
      */
     @Test

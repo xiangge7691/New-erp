@@ -85,7 +85,7 @@ public class MaterialReturnItemDto {
     // ===================================
 
     /**
-     * 退货数量（整行退货 = 采购数量）
+     * 退货数量（= 基准数量（实际到货数量，未填时取采购数量）− 取样数量）
      */
     private BigDecimal returnQty;
 
