@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.tonghui.erp.Common.Constants.BizFileType;
 import com.tonghui.erp.Common.Constants.PlanBatchStatus;
 import com.tonghui.erp.Common.Constants.ProcessExecutionStatus;
+import com.tonghui.erp.Common.Dto.Production.InspectionGateDto;
 import com.tonghui.erp.Common.utils.EquipmentUsageConflictValidator;
 import com.tonghui.erp.Common.utils.ExecutionRecordMatcher;
 import com.tonghui.erp.Common.utils.WorkOrderExecutionTimeValidator;
@@ -28,6 +29,7 @@ import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanParticipantMapper;
 import com.tonghui.erp.Service.BusinessFileService;
 import com.tonghui.erp.Service.PerformanceGenerationService;
+import com.tonghui.erp.Service.ProcessInspectionGateService;
 import com.tonghui.erp.Service.WorkOrderProcessExecutionService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -105,6 +107,10 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
     @Autowired
     private PreparationProcessTemplateMapper templateMapper;
 
+    /** 工序中间品请检门禁服务 */
+    @Autowired
+    private ProcessInspectionGateService gateService;
+
     // endregion
 
     // region 查询操作
@@ -138,7 +144,24 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
         enrichPlanInfo(executions);
         fillPlanParticipantsWhenEmpty(executions);
         enrichPerformanceCount(executions);
+        fillInspectionGate(executions);
         return executions;
+    }
+
+    /**
+     * 批量填充工序中间品请检门禁信息
+     * <p>受控工序及后续工序返回门禁状态与提醒文案，前端据此展示提醒并禁用未放行工序的执行</p>
+     *
+     * @param executions 执行记录列表（同一工单）
+     */
+    private void fillInspectionGate(List<WorkOrderProcessExecution> executions) {
+        if (CollectionUtils.isEmpty(executions) || executions.get(0).getWorkOrderId() == null) {
+            return;
+        }
+        Map<Integer, InspectionGateDto> gates =
+                gateService.evaluateByStepOrder(executions.get(0).getWorkOrderId());
+        executions.forEach(e -> e.setInspectionGate(
+                e.getStepOrder() == null ? null : gates.get(e.getStepOrder())));
     }
 
     /**
@@ -467,6 +490,17 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
         Set<Long> overwrittenIds = toUpdate.stream().map(WorkOrderProcessExecution::getId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         executionTimeValidator.validate(order, rows, overwrittenIds);
+
+        // 5.1 中间品请检门禁校验：本次进入执行（首次或修改登记开始时间）的工序必须已检验合格
+        for (WorkOrderProcessExecution execution : rows) {
+            WorkOrderProcessExecution before = execution.getId() == null ? null : existingMap.get(execution.getId());
+            boolean enteringExecution = execution.getStartTime() != null
+                    && (before == null || before.getStartTime() == null
+                    || !before.getStartTime().equals(execution.getStartTime()));
+            if (enteringExecution) {
+                gateService.assertPassed(workOrderId, execution.getProcessTypeId(), execution.getStepOrder());
+            }
+        }
 
         // 6. 更新与新增
         for (WorkOrderProcessExecution execution : toUpdate) {
@@ -895,6 +929,9 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
         if (execution.getStartTime() == null) {
             throw new IllegalArgumentException("请先填写实际开始时间");
         }
+        // 完工同样受中间品请检门禁约束：未检验合格不得完工交付下道工序
+        gateService.assertPassed(execution.getWorkOrderId(),
+                execution.getProcessTypeId(), execution.getStepOrder());
         LocalDateTime end = endTime != null ? endTime : LocalDateTime.now();
         if (!end.isAfter(execution.getStartTime())) {
             if (endTime != null) {

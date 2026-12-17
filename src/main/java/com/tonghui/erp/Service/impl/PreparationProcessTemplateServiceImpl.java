@@ -9,6 +9,7 @@ import com.tonghui.erp.Service.PreparationProcessTemplateService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -92,12 +93,25 @@ public class PreparationProcessTemplateServiceImpl extends ServiceImpl<Preparati
         if (templates != null && !templates.isEmpty()) {
             for (PreparationProcessTemplate template : templates) {
                 template.setPreparationId(preparationId);
+                // 中间品请检门禁开关缺省为否；检验项目空白视为未配置
+                if (template.getRequireIntermediateInspection() == null) {
+                    template.setRequireIntermediateInspection(0);
+                }
+                if (!StringUtils.hasText(template.getIntermediateInspectionItems())) {
+                    template.setIntermediateInspectionItems(null);
+                }
                 // 校验并规范化配置室、设备关联（设备必填、房间由设备带出、名称兜底解析）
                 preparationTemplateValidator.validateAndNormalize(template);
                 // 已有行：按 ID 原地更新，保留 template_id（附件可继续按行定位）
                 if (template.getTemplateId() != null && existingMap.containsKey(template.getTemplateId())) {
                     incomingIds.add(template.getTemplateId());
                     updateById(template);
+                    // 检验项目允许清空（updateById 会忽略 null 字段），显式更新一次
+                    lambdaUpdate()
+                            .eq(PreparationProcessTemplate::getTemplateId, template.getTemplateId())
+                            .set(PreparationProcessTemplate::getIntermediateInspectionItems,
+                                    template.getIntermediateInspectionItems())
+                            .update();
                 } else {
                     // 新增行：清空 ID 交由自增生成
                     template.setTemplateId(null);

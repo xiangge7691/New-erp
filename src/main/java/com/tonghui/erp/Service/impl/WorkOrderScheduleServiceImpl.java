@@ -651,12 +651,18 @@ public class WorkOrderScheduleServiceImpl implements WorkOrderScheduleService {
             plan.setStepOrder(dto.getStepOrder());
             // 计量单位：优先取前端传值，未传时按工序模板补齐
             plan.setUnitId(dto.getUnitId());
-            if (plan.getUnitId() == null && dto.getTemplateId() != null) {
-                PreparationProcessTemplate template = templateMapper.selectById(dto.getTemplateId());
-                if (template != null) {
-                    plan.setUnitId(template.getUnitId());
-                }
+            PreparationProcessTemplate template = dto.getTemplateId() != null
+                    ? templateMapper.selectById(dto.getTemplateId())
+                    : findTemplateByProcess(order.getPreparationId(), dto.getProcessTypeId(), dto.getStepOrder());
+            if (plan.getUnitId() == null && template != null) {
+                plan.setUnitId(template.getUnitId());
             }
+            // 中间品请检门禁配置从制剂工序模板快照到排产计划
+            boolean gateRequired = template != null
+                    && Integer.valueOf(1).equals(template.getRequireIntermediateInspection());
+            plan.setRequireIntermediateInspection(gateRequired ? 1 : 0);
+            plan.setIntermediateInspectionItems(template == null
+                    ? null : template.getIntermediateInspectionItems());
             plan.setPlanStartTime(dto.getPlanStartTime());
             plan.setPlanEndTime(dto.getPlanEndTime());
             plan.setPlanDurationMinutes(dto.getPlanStartTime() != null && dto.getPlanEndTime() != null
@@ -1067,6 +1073,8 @@ public class WorkOrderScheduleServiceImpl implements WorkOrderScheduleService {
                         .set(WorkOrderProcessPlan::getEquipmentId, plan.getEquipmentId())
                         .set(WorkOrderProcessPlan::getTeamId, plan.getTeamId())
                         .set(WorkOrderProcessPlan::getRemark, plan.getRemark())
+                        .set(WorkOrderProcessPlan::getRequireIntermediateInspection, plan.getRequireIntermediateInspection())
+                        .set(WorkOrderProcessPlan::getIntermediateInspectionItems, plan.getIntermediateInspectionItems())
                         .set(WorkOrderProcessPlan::getStatus, status));
             } else {
                 plan.setId(null);
@@ -1402,6 +1410,26 @@ public class WorkOrderScheduleServiceImpl implements WorkOrderScheduleService {
         return templateMapper.selectList(new LambdaQueryWrapper<PreparationProcessTemplate>()
                 .eq(PreparationProcessTemplate::getPreparationId, preparationId)
                 .orderByAsc(PreparationProcessTemplate::getStepOrder));
+    }
+
+    /**
+     * 按制剂 + 工序类型 + 工序顺序匹配工序模板
+     * <p>排产行未携带 templateId 时兜底定位模板，用于补齐计量单位与中间品请检门禁配置</p>
+     *
+     * @param preparationId 制剂ID
+     * @param processTypeId 工序类型ID
+     * @param stepOrder     工序顺序
+     * @return 工序模板；未匹配返回 null
+     */
+    private PreparationProcessTemplate findTemplateByProcess(Long preparationId, Long processTypeId, Integer stepOrder) {
+        if (preparationId == null || processTypeId == null || stepOrder == null) {
+            return null;
+        }
+        return templateMapper.selectOne(new LambdaQueryWrapper<PreparationProcessTemplate>()
+                .eq(PreparationProcessTemplate::getPreparationId, preparationId)
+                .eq(PreparationProcessTemplate::getProcessTypeId, processTypeId)
+                .eq(PreparationProcessTemplate::getStepOrder, stepOrder)
+                .last("LIMIT 1"));
     }
 
     private List<WorkOrderProcessPlanBatch> buildBatches(WorkOrderProcessPlan plan,

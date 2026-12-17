@@ -124,6 +124,18 @@ public class WorkOrderProcessPlan extends AuditEntity {
     private Integer scheduled;
 
     /**
+     * 排产快照：该工序执行前是否需中间品请检放行：1是/0否
+     */
+    @TableField(value = "require_intermediate_inspection")
+    private Integer requireIntermediateInspection;
+
+    /**
+     * 排产快照：中间品请检默认检验项目（顿号分隔）
+     */
+    @TableField(value = "intermediate_inspection_items")
+    private String intermediateInspectionItems;
+
+    /**
      * 备注
      */
     @TableField(value = "remark")
