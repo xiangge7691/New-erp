@@ -40,6 +40,17 @@ public interface ProcessInspectionGateService {
     InspectionGateDto evaluate(Long workOrderId, Integer stepOrder);
 
     /**
+     * 评估指定受控工序自身（完成后）的请检/检验状态
+     * <p>不受前序受控工序阻断影响，用于一键请检时校验受控工序本身是否已完成、能否发起请检。</p>
+     *
+     * @param workOrderId   工单ID
+     * @param processTypeId 受控工序类型ID（可空）
+     * @param stepOrder     受控工序顺序（可空）
+     * @return 受控工序自身门禁状态；未配置门禁返回 NOT_REQUIRED
+     */
+    InspectionGateDto evaluateGateOwnStatus(Long workOrderId, Long processTypeId, Integer stepOrder);
+
+    /**
      * 断言指定工序已通过前置中间品请检门禁
      * <p>仅校验严格前序的受控工序；未通过时抛出 IllegalArgumentException，消息为可读阻断原因。</p>
      *

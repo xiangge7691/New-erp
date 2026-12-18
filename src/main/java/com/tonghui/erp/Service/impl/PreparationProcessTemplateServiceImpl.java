@@ -1,10 +1,13 @@
 package com.tonghui.erp.Service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.tonghui.erp.Common.utils.PreparationTemplateValidator;
 import com.tonghui.erp.Data.Entity.PreparationProcessTemplate;
+import com.tonghui.erp.Data.Entity.WorkOrderProcessPlan;
 import com.tonghui.erp.Data.mapper.PreparationProcessTemplateMapper;
+import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanMapper;
 import com.tonghui.erp.Service.PreparationProcessTemplateService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -38,6 +41,12 @@ public class PreparationProcessTemplateServiceImpl extends ServiceImpl<Preparati
      */
     @Autowired
     private PreparationTemplateValidator preparationTemplateValidator;
+
+    /**
+     * 排产计划 Mapper（模板门禁配置变更时同步未完结工单的排产快照）
+     */
+    @Autowired
+    private WorkOrderProcessPlanMapper workOrderProcessPlanMapper;
 
     // endregion
 
@@ -112,6 +121,8 @@ public class PreparationProcessTemplateServiceImpl extends ServiceImpl<Preparati
                             .set(PreparationProcessTemplate::getIntermediateInspectionItems,
                                     template.getIntermediateInspectionItems())
                             .update();
+                    // 模板门禁配置变更后，同步未完结工单的排产计划快照，保证在建工单按新配置执行
+                    syncGateConfigToActivePlans(template);
                 } else {
                     // 新增行：清空 ID 交由自增生成
                     template.setTemplateId(null);
@@ -122,6 +133,7 @@ public class PreparationProcessTemplateServiceImpl extends ServiceImpl<Preparati
                 // 逐条写入，保证数据变更日志能记录每一行新增
                 for (PreparationProcessTemplate template : toInsert) {
                     save(template);
+                    syncGateConfigToActivePlans(template);
                 }
             }
         }
@@ -134,6 +146,28 @@ public class PreparationProcessTemplateServiceImpl extends ServiceImpl<Preparati
             // 逐行删除并记录变更历史
             baseMapper.physicalDeleteById(removedId);
         }
+    }
+
+    /**
+     * 将模板的中间品请检门禁配置同步到未完结工单的排产计划快照
+     * <p>只同步待生产/生产中的工单，不影响已放行/已入库/已归档/作废的历史工单；
+     * 同步内容为门禁开关与默认检验项目。</p>
+     *
+     * @param template 已保存的工序模板
+     */
+    private void syncGateConfigToActivePlans(PreparationProcessTemplate template) {
+        if (template == null || template.getTemplateId() == null) {
+            return;
+        }
+        workOrderProcessPlanMapper.update(null, new UpdateWrapper<WorkOrderProcessPlan>()
+                .eq("template_id", template.getTemplateId())
+                .inSql("work_order_id",
+                        "SELECT work_order_id FROM work_order WHERE is_deleted = 0"
+                                + " AND current_status IN ('待生产', '生产中')")
+                .set("require_intermediate_inspection",
+                        template.getRequireIntermediateInspection() == null
+                                ? 0 : template.getRequireIntermediateInspection())
+                .set("intermediate_inspection_items", template.getIntermediateInspectionItems()));
     }
 
     // endregion

@@ -7,6 +7,7 @@ import com.tonghui.erp.Data.Entity.InspectionRecord;
 import com.tonghui.erp.Data.Entity.InspectionRequest;
 import com.tonghui.erp.Data.Entity.InspectionTask;
 import com.tonghui.erp.Data.Entity.Preparation;
+import com.tonghui.erp.Data.Entity.PreparationProcessTemplate;
 import com.tonghui.erp.Data.Entity.ProcessType;
 import com.tonghui.erp.Data.Entity.RoomInfo;
 import com.tonghui.erp.Data.Entity.Unit;
@@ -18,6 +19,7 @@ import com.tonghui.erp.Data.mapper.InspectionRecordMapper;
 import com.tonghui.erp.Data.mapper.InspectionRequestMapper;
 import com.tonghui.erp.Data.mapper.InspectionTaskMapper;
 import com.tonghui.erp.Data.mapper.PreparationMapper;
+import com.tonghui.erp.Data.mapper.PreparationProcessTemplateMapper;
 import com.tonghui.erp.Data.mapper.ProcessTypeMapper;
 import com.tonghui.erp.Data.mapper.RoomInfoMapper;
 import com.tonghui.erp.Data.mapper.UnitMapper;
@@ -48,8 +50,8 @@ import java.util.stream.Collectors;
  * <p>
  * 门禁口径（完成后触发）：
  * <ul>
- *   <li>受控工序：工单排产计划中 require_intermediate_inspection=1 的工序 A
- *       （草稿与正式保存的排产均参与判定：实际生产以工序执行记录为准，未正式保存的排产也可能已投产）；</li>
+ *   <li>受控工序：工单排产计划对应模板开启 require_intermediate_inspection=1 的工序 A
+ *       （以制剂工序模板当前配置为准，模板缺失时回退排产快照；草稿与正式保存的排产均参与判定）；</li>
  *   <li>受控工序 A 完成后，在 A 行提醒发起中间品请检（状态 NOT_REQUESTED/TESTING/FAILED/PASSED）；
  *       A 尚未完成时状态为 NOT_COMPLETED，不做提醒也不阻断；</li>
  *   <li>阻断范围：A 完成后，A 之后的所有工序（工序顺序严格大于 A）必须等 A 的中间产品检验合格
@@ -138,6 +140,10 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
     @Autowired
     private PreparationMapper preparationMapper;
 
+    /** 制剂工序模板 Mapper（门禁配置以模板当前配置为准，模板缺失时回退排产快照） */
+    @Autowired
+    private PreparationProcessTemplateMapper templateMapper;
+
     /** 计量单位 Mapper */
     @Autowired
     private UnitMapper unitMapper;
@@ -180,8 +186,9 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
         if (activePlans.isEmpty()) {
             return result;
         }
+        Map<Long, PreparationProcessTemplate> templates = loadTemplates(activePlans);
         List<WorkOrderProcessPlan> gatePlans = activePlans.stream()
-                .filter(p -> Integer.valueOf(1).equals(p.getRequireIntermediateInspection()))
+                .filter(p -> isGateRequired(p, templates))
                 .filter(p -> p.getStepOrder() != null)
                 .toList();
         if (gatePlans.isEmpty()) {
@@ -252,6 +259,27 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
     }
 
     /**
+     * 评估指定受控工序自身（完成后）的请检/检验状态
+     * <p>不受前序受控工序阻断影响，用于一键请检时校验该受控工序本身是否已完成、
+     * 是否允许发起请检；多门禁场景下不会误用前序阻断状态。</p>
+     *
+     * @param workOrderId   工单ID
+     * @param processTypeId 受控工序类型ID（可空）
+     * @param stepOrder     受控工序顺序（可空）
+     * @return 受控工序自身门禁状态；未配置门禁返回 NOT_REQUIRED
+     */
+    @Override
+    public InspectionGateDto evaluateGateOwnStatus(Long workOrderId, Long processTypeId, Integer stepOrder) {
+        WorkOrderProcessPlan gatePlan = findGatePlan(workOrderId, processTypeId, stepOrder);
+        if (gatePlan == null) {
+            return notRequired();
+        }
+        boolean completed = resolveCompletedSteps(workOrderId).contains(gatePlan.getStepOrder());
+        GateContext context = loadGateContext(workOrderId, List.of(gatePlan));
+        return evaluateGatePlan(gatePlan, completed, context);
+    }
+
+    /**
      * 断言指定工序已通过前置中间品请检门禁
      *
      * @param workOrderId   工单ID
@@ -304,8 +332,10 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
         if (workOrderId == null) {
             return List.of();
         }
-        return planMapper.selectList(planQuery(workOrderId)).stream()
-                .filter(p -> Integer.valueOf(1).equals(p.getRequireIntermediateInspection()))
+        List<WorkOrderProcessPlan> plans = planMapper.selectList(planQuery(workOrderId));
+        Map<Long, PreparationProcessTemplate> templates = loadTemplates(plans);
+        return plans.stream()
+                .filter(p -> isGateRequired(p, templates))
                 .filter(p -> p.getStepOrder() != null)
                 .sorted(Comparator.comparing(WorkOrderProcessPlan::getStepOrder,
                         Comparator.nullsLast(Comparator.naturalOrder())))
@@ -417,8 +447,7 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
         request.setRequestDepartment(resolveDepartment(plan));
         request.setRequester(resolveRequesterName());
         request.setRequestTime(LocalDateTime.now());
-        request.setInspectionItems(StringUtils.hasText(plan.getIntermediateInspectionItems())
-                ? plan.getIntermediateInspectionItems() : DEFAULT_INSPECTION_ITEMS);
+        request.setInspectionItems(resolveInspectionItems(plan));
         request.setRemark("工序【" + (StringUtils.hasText(processName) ? processName
                 : String.valueOf(plan.getStepOrder())) + "】完成后中间品请检（系统自动生成）");
         return request;
@@ -863,6 +892,64 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
             }
         }
         return "系统";
+    }
+
+    /**
+     * 批量加载排产计划引用的制剂工序模板
+     *
+     * @param plans 排产计划列表
+     * @return 模板ID → 工序模板
+     */
+    private Map<Long, PreparationProcessTemplate> loadTemplates(List<WorkOrderProcessPlan> plans) {
+        Set<Long> templateIds = plans.stream()
+                .map(WorkOrderProcessPlan::getTemplateId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (templateIds.isEmpty()) {
+            return Map.of();
+        }
+        return templateMapper.selectBatchIds(templateIds).stream()
+                .collect(Collectors.toMap(PreparationProcessTemplate::getTemplateId,
+                        t -> t, (a, b) -> a));
+    }
+
+    /**
+     * 判断排产计划对应工序是否配置了中间品请检门禁
+     * <p>优先取制剂工序模板当前配置（模板修改后对在建工单立即生效）；模板缺失时回退排产快照。</p>
+     *
+     * @param plan      排产计划
+     * @param templates 模板ID → 工序模板
+     * @return 是否需要中间品请检
+     */
+    private boolean isGateRequired(WorkOrderProcessPlan plan,
+                                   Map<Long, PreparationProcessTemplate> templates) {
+        if (plan.getTemplateId() != null) {
+            PreparationProcessTemplate template = templates.get(plan.getTemplateId());
+            if (template != null) {
+                return Integer.valueOf(1).equals(template.getRequireIntermediateInspection());
+            }
+        }
+        return Integer.valueOf(1).equals(plan.getRequireIntermediateInspection());
+    }
+
+    /**
+     * 解析中间品请检默认检验项目（模板优先，回退排产快照，再兜底）
+     *
+     * @param plan 排产计划
+     * @return 检验项目
+     */
+    private String resolveInspectionItems(WorkOrderProcessPlan plan) {
+        String items = null;
+        if (plan.getTemplateId() != null) {
+            PreparationProcessTemplate template = templateMapper.selectById(plan.getTemplateId());
+            if (template != null) {
+                items = template.getIntermediateInspectionItems();
+            }
+        }
+        if (!StringUtils.hasText(items)) {
+            items = plan.getIntermediateInspectionItems();
+        }
+        return StringUtils.hasText(items) ? items : DEFAULT_INSPECTION_ITEMS;
     }
 
     /**
