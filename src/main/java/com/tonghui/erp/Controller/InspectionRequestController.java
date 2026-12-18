@@ -321,7 +321,8 @@ public class InspectionRequestController extends BaseController {
             if (gatePlan == null) {
                 return error("该工序未配置中间品请检门禁，或排产计划尚未正式保存");
             }
-            InspectionGateDto gate = gateService.evaluate(order.getWorkOrderId(), gatePlan.getStepOrder());
+            InspectionGateDto gate = gateService.evaluateGateOwnStatus(
+                    order.getWorkOrderId(), gatePlan.getProcessTypeId(), gatePlan.getStepOrder());
             if ("NOT_COMPLETED".equals(gate.getStatus())) {
                 String processName = gate.getProcessName() != null ? gate.getProcessName() : "该工序";
                 return error("工序【" + processName + "】尚未完成，完成后才能发起中间品请检");

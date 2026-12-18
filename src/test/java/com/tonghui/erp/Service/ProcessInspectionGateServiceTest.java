@@ -4,12 +4,14 @@ import com.tonghui.erp.Common.Dto.Production.InspectionGateDto;
 import com.tonghui.erp.Data.Entity.InspectionRecord;
 import com.tonghui.erp.Data.Entity.InspectionRequest;
 import com.tonghui.erp.Data.Entity.InspectionTask;
+import com.tonghui.erp.Data.Entity.PreparationProcessTemplate;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessExecution;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessPlan;
 import com.tonghui.erp.Data.mapper.InspectionRecordMapper;
 import com.tonghui.erp.Data.mapper.InspectionRequestMapper;
 import com.tonghui.erp.Data.mapper.InspectionTaskMapper;
 import com.tonghui.erp.Data.mapper.PreparationMapper;
+import com.tonghui.erp.Data.mapper.PreparationProcessTemplateMapper;
 import com.tonghui.erp.Data.mapper.ProcessTypeMapper;
 import com.tonghui.erp.Data.mapper.RoomInfoMapper;
 import com.tonghui.erp.Data.mapper.UnitMapper;
@@ -63,6 +65,8 @@ class ProcessInspectionGateServiceTest {
     private RoomInfoMapper roomInfoMapper;
     @Mock
     private PreparationMapper preparationMapper;
+    @Mock
+    private PreparationProcessTemplateMapper templateMapper;
     @Mock
     private UnitMapper unitMapper;
     @Mock
@@ -282,6 +286,81 @@ class ProcessInspectionGateServiceTest {
         assertFalse(downstream.getPassed());
         assertThrows(IllegalArgumentException.class,
                 () -> gateService.assertPassed(100L, 3L, 3));
+    }
+
+
+    /**
+     * 模板当前开启门禁但排产快照未同步时，以模板配置为准
+     */
+    @Test
+    void shouldUseCurrentTemplateGateConfigOverStaleSnapshot() {
+        WorkOrderProcessPlan gatePlan = plan(2L, 2, 0);
+        gatePlan.setTemplateId(303L);
+        when(planMapper.selectList(any())).thenReturn(List.of(gatePlan, plan(3L, 3, 0)));
+        PreparationProcessTemplate template = new PreparationProcessTemplate();
+        template.setTemplateId(303L);
+        template.setRequireIntermediateInspection(1);
+        when(templateMapper.selectBatchIds(any())).thenReturn(List.of(template));
+        when(executionMapper.selectList(any())).thenReturn(List.of(execution(2, true)));
+        when(taskMapper.selectList(any())).thenReturn(List.of());
+
+        InspectionGateDto own = gateService.evaluate(100L, 2);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, own.getStatus());
+        assertEquals(Boolean.TRUE, own.getRequestable());
+        InspectionGateDto downstream = gateService.evaluate(100L, 3);
+        assertFalse(downstream.getPassed());
+        assertThrows(IllegalArgumentException.class,
+                () -> gateService.assertPassed(100L, 3L, 3));
+    }
+
+    /**
+     * 第 1、3 道同时设为受控工序：第 1 道合格后，第 3 道完成后应提醒请检并阻断第 4 道
+     */
+    @Test
+    void shouldSupportMultipleGatesOnStepsOneAndThree() {
+        when(planMapper.selectList(any())).thenReturn(List.of(
+                plan(1L, 1, 1), plan(2L, 2, 0), plan(3L, 3, 1), plan(4L, 4, 0)));
+        when(executionMapper.selectList(any())).thenReturn(List.of(
+                execution(1, true), execution(2, true), execution(3, true)));
+        InspectionTask step1Task = task(21L, 1, 31L, 41L, "RW-001");
+        when(taskMapper.selectList(any())).thenReturn(List.of(step1Task));
+        when(recordMapper.selectBatchIds(any())).thenReturn(List.of(
+                record(31L, "JY-001", "合格")));
+        when(requestMapper.selectBatchIds(any())).thenReturn(List.of());
+
+        Map<Integer, InspectionGateDto> all = gateService.evaluateByStepOrder(100L);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_PASSED, all.get(1).getStatus());
+        assertTrue(all.get(2).getPassed());
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, all.get(3).getStatus());
+        assertEquals(Boolean.TRUE, all.get(3).getRequestable());
+        assertTrue(all.get(3).getMessage().contains("工序【"));
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, all.get(4).getStatus());
+        assertEquals(3, all.get(4).getStepOrder());
+        assertFalse(all.get(4).getPassed());
+        assertTrue(all.get(4).getMessage().contains("前置工序"));
+        assertThrows(IllegalArgumentException.class,
+                () -> gateService.assertPassed(100L, 4L, 4));
+        // 第 3 道自身执行/完工不受自身门禁阻断
+        assertDoesNotThrow(() -> gateService.assertPassed(100L, 3L, 3));
+    }
+
+    /**
+     * 受控工序自身状态评估不受前序阻断影响：第 3 道未完成时自身仍为 NOT_COMPLETED
+     */
+    @Test
+    void shouldEvaluateOwnGateStatusIndependently() {
+        when(planMapper.selectList(any())).thenReturn(List.of(
+                plan(1L, 1, 1), plan(2L, 2, 0), plan(3L, 3, 1), plan(4L, 4, 0)));
+        when(executionMapper.selectList(any())).thenReturn(List.of(execution(1, true), execution(3, false)));
+        when(taskMapper.selectList(any())).thenReturn(List.of());
+
+        InspectionGateDto own = gateService.evaluateGateOwnStatus(100L, 3L, 3);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_COMPLETED, own.getStatus());
+        assertEquals(3, own.getStepOrder());
+        // 页面展示时第 3 道仍被第 1 道阻断
+        InspectionGateDto display = gateService.evaluate(100L, 3);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, display.getStatus());
+        assertEquals(1, display.getStepOrder());
     }
 
     // region 测试数据构造
