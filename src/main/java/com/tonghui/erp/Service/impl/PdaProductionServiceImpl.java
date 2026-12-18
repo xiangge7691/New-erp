@@ -258,7 +258,8 @@ public class PdaProductionServiceImpl implements PdaProductionService {
         Map<Integer, InspectionGateDto> gateMap = gateService.evaluateByStepOrder(order.getWorkOrderId());
         processes.forEach(p -> {
             if (p.getInspectionGate() == null && p.getStepOrder() != null) {
-                p.setInspectionGate(gateMap.get(p.getStepOrder()));
+                InspectionGateDto gate = gateMap.get(p.getStepOrder());
+                p.setInspectionGate(gate != null ? gate : InspectionGateDto.notRequired());
             }
         });
 

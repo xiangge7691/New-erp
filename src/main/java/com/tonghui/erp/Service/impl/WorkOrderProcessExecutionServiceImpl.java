@@ -161,8 +161,14 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
         }
         Map<Integer, InspectionGateDto> gates =
                 gateService.evaluateByStepOrder(executions.get(0).getWorkOrderId());
-        executions.forEach(e -> e.setInspectionGate(
-                e.getStepOrder() == null ? null : gates.get(e.getStepOrder())));
+        executions.forEach(e -> {
+            if (e.getStepOrder() == null) {
+                return;
+            }
+            InspectionGateDto gate = gates.get(e.getStepOrder());
+            // 未匹配到排产工序的行也返回“无需门禁”，保证接口字段非空
+            e.setInspectionGate(gate != null ? gate : InspectionGateDto.notRequired());
+        });
     }
 
     /**

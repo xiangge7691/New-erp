@@ -48,7 +48,8 @@ import java.util.stream.Collectors;
  * <p>
  * 门禁口径（完成后触发）：
  * <ul>
- *   <li>受控工序：工单排产计划中 require_intermediate_inspection=1 且非草稿的工序 A；</li>
+ *   <li>受控工序：工单排产计划中 require_intermediate_inspection=1 的工序 A
+ *       （草稿与正式保存的排产均参与判定：实际生产以工序执行记录为准，未正式保存的排产也可能已投产）；</li>
  *   <li>受控工序 A 完成后，在 A 行提醒发起中间品请检（状态 NOT_REQUESTED/TESTING/FAILED/PASSED）；
  *       A 尚未完成时状态为 NOT_COMPLETED，不做提醒也不阻断；</li>
  *   <li>阻断范围：A 完成后，A 之后的所有工序（工序顺序严格大于 A）必须等 A 的中间产品检验合格
@@ -76,9 +77,6 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
 
     /** 检验任务状态：已作废 */
     private static final String TASK_STATUS_CANCELLED = "已作废";
-
-    /** 排产状态：草稿（草稿排产不参与实际生产，不触发门禁） */
-    private static final String PLAN_STATUS_DRAFT = "草稿";
 
     /** 门禁状态：无需门禁 */
     public static final String GATE_NOT_REQUIRED = "NOT_REQUIRED";
@@ -176,7 +174,6 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
             return result;
         }
         List<WorkOrderProcessPlan> activePlans = planMapper.selectList(planQuery(workOrderId)).stream()
-                .filter(p -> !PLAN_STATUS_DRAFT.equals(p.getStatus()))
                 .sorted(Comparator.comparing(WorkOrderProcessPlan::getStepOrder,
                         Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
@@ -297,7 +294,7 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
     // ===================================
 
     /**
-     * 查询工单的全部受控工序计划（不含草稿，按工序顺序升序）
+     * 查询工单的全部受控工序计划（按工序顺序升序）
      *
      * @param workOrderId 工单ID
      * @return 受控工序计划列表
@@ -308,7 +305,6 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
             return List.of();
         }
         return planMapper.selectList(planQuery(workOrderId)).stream()
-                .filter(p -> !PLAN_STATUS_DRAFT.equals(p.getStatus()))
                 .filter(p -> Integer.valueOf(1).equals(p.getRequireIntermediateInspection()))
                 .filter(p -> p.getStepOrder() != null)
                 .sorted(Comparator.comparing(WorkOrderProcessPlan::getStepOrder,
@@ -612,7 +608,6 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
             return null;
         }
         return planMapper.selectList(planQuery(workOrderId)).stream()
-                .filter(p -> !PLAN_STATUS_DRAFT.equals(p.getStatus()))
                 .filter(p -> Objects.equals(processTypeId, p.getProcessTypeId()))
                 .map(WorkOrderProcessPlan::getStepOrder)
                 .filter(Objects::nonNull)
@@ -780,12 +775,7 @@ public class ProcessInspectionGateServiceImpl implements ProcessInspectionGateSe
      * @return 无需门禁的门禁信息
      */
     private InspectionGateDto notRequired() {
-        InspectionGateDto dto = new InspectionGateDto();
-        dto.setRequired(false);
-        dto.setPassed(true);
-        dto.setRequestable(false);
-        dto.setStatus(GATE_NOT_REQUIRED);
-        return dto;
+        return InspectionGateDto.notRequired();
     }
 
     /**
