@@ -260,6 +260,30 @@ class ProcessInspectionGateServiceTest {
         assertTrue(ex.getMessage().contains("前置工序"));
     }
 
+    /**
+     * 草稿状态排产同样参与门禁判定（实际生产以工序执行记录为准）
+     */
+    @Test
+    void shouldEvaluateGateForDraftStatusPlan() {
+        WorkOrderProcessPlan draftGate = plan(2L, 2, 1);
+        draftGate.setStatus("草稿");
+        WorkOrderProcessPlan draftNext = plan(3L, 3, 0);
+        draftNext.setStatus("草稿");
+        when(planMapper.selectList(any())).thenReturn(List.of(draftGate, draftNext));
+        when(executionMapper.selectList(any())).thenReturn(List.of(execution(2, true)));
+        when(taskMapper.selectList(any())).thenReturn(List.of());
+
+        InspectionGateDto own = gateService.evaluate(100L, 2);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, own.getStatus());
+        assertEquals(Boolean.TRUE, own.getRequestable());
+
+        InspectionGateDto downstream = gateService.evaluate(100L, 3);
+        assertEquals(ProcessInspectionGateServiceImpl.GATE_NOT_REQUESTED, downstream.getStatus());
+        assertFalse(downstream.getPassed());
+        assertThrows(IllegalArgumentException.class,
+                () -> gateService.assertPassed(100L, 3L, 3));
+    }
+
     // region 测试数据构造
 
     /**

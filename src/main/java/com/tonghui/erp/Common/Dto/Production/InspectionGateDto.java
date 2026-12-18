@@ -64,4 +64,18 @@ public class InspectionGateDto {
 
     /** 检验结论（合格/不合格/待检，已出结论时） */
     private String conclusion;
+
+    /**
+     * 构造“无需门禁”的门禁信息
+     *
+     * @return 无需门禁的门禁信息（required=false、passed=true、status=NOT_REQUIRED）
+     */
+    public static InspectionGateDto notRequired() {
+        InspectionGateDto dto = new InspectionGateDto();
+        dto.setRequired(false);
+        dto.setPassed(true);
+        dto.setRequestable(false);
+        dto.setStatus("NOT_REQUIRED");
+        return dto;
+    }
 }
