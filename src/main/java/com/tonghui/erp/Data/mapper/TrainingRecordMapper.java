@@ -32,16 +32,22 @@ public interface TrainingRecordMapper extends BaseMapper<TrainingRecord> {
     Integer getMaxSeqByYear(@Param("year") String year);
 
     /**
-     * 查询到期及已过期的培训记录，仅返回未处理的记录
+     * 查询已到期的培训记录
+     * <p>
+     * 到期日按 培训日期 + 培训周期(月) 动态计算，不存储下次培训日期；
+     * 排除已取消的记录，仅统计设置了培训日期和培训周期的记录
+     * </p>
      *
-     * @param warningDate 截止日期
-     * @return 到期的培训记录列表
+     * @param warningDate 截止日期（今天 + 提前提醒天数）
+     * @return 到期培训记录列表，按动态计算出的到期日升序
      */
     @Select("SELECT * FROM training_record " +
-            "WHERE next_training_date <= #{warningDate} " +
-            "AND is_deleted = 0 " +
-            "AND (reminder_status IS NULL OR reminder_status = 0) " +
-            "ORDER BY next_training_date ASC")
+            "WHERE is_deleted = 0 " +
+            "AND training_date IS NOT NULL " +
+            "AND training_cycle IS NOT NULL AND training_cycle > 0 " +
+            "AND training_status <> '取消' " +
+            "AND DATE_ADD(training_date, INTERVAL training_cycle MONTH) <= #{warningDate} " +
+            "ORDER BY DATE_ADD(training_date, INTERVAL training_cycle MONTH) ASC")
     List<TrainingRecord> selectExpiringTrainings(@Param("warningDate") Date warningDate);
 
     /**

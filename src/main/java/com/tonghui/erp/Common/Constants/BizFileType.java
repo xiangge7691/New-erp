@@ -279,7 +279,10 @@ public enum BizFileType {
 
     /** 培训记录 */
     TRAINING_RECORD("TRAINING_RECORD", "training_record", "id", "培训记录", "培训管理/培训记录",
-            kinds(BizFileKinds.DEFAULT, 10)),
+            kinds(BizFileKinds.TRAINING_COURSEWARE, 10,
+                  BizFileKinds.TRAINING_RECORD_SHEET, 10,
+                  BizFileKinds.TRAINING_ASSESSMENT_SHEET, 10,
+                  BizFileKinds.TRAINING_SIGN_IN_SHEET, 10)),
 
     /**
      * 审批实例
