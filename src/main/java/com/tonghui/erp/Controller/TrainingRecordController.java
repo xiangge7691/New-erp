@@ -147,12 +147,13 @@ public class TrainingRecordController extends BaseCrudController<TrainingRecord,
      * - trainingName：模糊匹配
      * - trainingCategory：精确匹配
      * - trainingForm：精确匹配
+     * - trainingStatus：精确匹配（计划/完成/取消）
      * - trainingDateStart/End：培训日期范围
      *
      * 示例请求：
-     * GET /api/training-record/search?pageIndex=0&pageSize=20&keyword=GMP&trainingDateStart=2026-01-01T00:00:00&trainingDateEnd=2026-12-31T23:59:59
+     * GET /api/training-record/search?pageIndex=0&pageSize=20&keyword=GMP&trainingCategory=岗前培训&trainingForm=内部授课&trainingStatus=计划&trainingDateStart=2026-01-01T00:00:00&trainingDateEnd=2026-12-31T23:59:59
      *
-     * @param trainingRecord    查询条件（自动从query参数映射）
+     * @param trainingRecord    查询条件（自动从query参数映射，含trainingName/trainingCategory/trainingForm/trainingStatus）
      * @param keyword           关键字（对培训编号、培训名称进行模糊匹配，可选）
      * @param trainingDateStart 培训日期开始（可选）
      * @param trainingDateEnd   培训日期结束（可选）
@@ -193,13 +194,16 @@ public class TrainingRecordController extends BaseCrudController<TrainingRecord,
     // ===================================
 
     /**
-     * 查询即将到期的培训记录
+     * 查询已到期的培训记录
+     *
+     * 到期日按 培训日期 + 培训周期(月) 动态计算（不存储下次培训日期），
+     * 排除培训状态为"取消"的记录，返回到期日 <= 今天 + 提前天数的记录
      *
      * 示例请求：
      * GET /api/training-record/warning?days=30
      *
      * @param days 提前天数（未指定时读取系统配置，默认30天）
-     * @return 即将到期的培训记录列表
+     * @return 已到期的培训记录列表
      */
     @GetMapping("/warning")
     public ApiResponse<List<TrainingRecord>> getExpiringTrainings(
@@ -212,36 +216,6 @@ public class TrainingRecordController extends BaseCrudController<TrainingRecord,
             return success(expiringList);
         } catch (Exception ex) {
             return exception(ex, "查询到期培训");
-        }
-    }
-
-    /**
-     * 更新培训记录预警状态
-     *
-     * 示例请求：
-     * PUT /api/training-record/1/reminder-status?status=1
-     *
-     * @param id     培训记录ID（路径参数）
-     * @param status 预警状态（0未处理/1已处理/2不再提醒）
-     * @return 操作结果
-     */
-    @OperationLog(module = "培训记录", type = OperationType.UPDATE, desc = "更新培训预警状态",
-            businessType = "TRAINING_RECORD", businessId = "#id")
-    @PutMapping("/{id}/reminder-status")
-    public ApiResponse<Void> updateReminderStatus(@PathVariable Long id,
-                                                  @RequestParam Integer status) {
-        try {
-            if (status == null || status < 0 || status > 2) {
-                return error("预警状态值无效，应为0、1或2");
-            }
-            boolean result = trainingRecordService.updateReminderStatus(id, status);
-            if (result) {
-                return success(null, "更新成功");
-            } else {
-                return error("记录不存在");
-            }
-        } catch (Exception ex) {
-            return exception(ex, "更新预警状态");
         }
     }
 

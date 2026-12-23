@@ -342,7 +342,7 @@ public class EquipmentPersonnelModuleTest {
     }
 
     /**
-     * 测试培训记录管理：自动编号→新增→按编号查询→到期提醒
+     * 测试培训记录管理：自动编号→新增→按编号查询→状态与时长更新→到期提醒
      */
     @Test
     @Transactional
@@ -353,25 +353,31 @@ public class EquipmentPersonnelModuleTest {
         training.setTrainingCategory("质量培训");
         training.setTrainingForm("集中授课");
         training.setTrainingDate(new Date());
+        training.setTrainingDuration(new BigDecimal("1.5"));
+        training.setTrainingCycle(12);
         training.setTrainer("培训讲师A");
         assertTrue(trainingRecordService.addTrainingRecord(training), "新增培训记录应成功");
         Long trainingId = training.getId();
 
-        // 按编号查询
+        // 未传培训状态时默认"计划"
         TrainingRecord found = trainingRecordService.getTrainingRecordByNo(training.getTrainingNo());
         assertNotNull(found, "按编号应查到培训记录");
         assertEquals(trainingId, found.getId(), "培训记录ID应一致");
+        assertEquals(TrainingRecordService.STATUS_PLAN, found.getTrainingStatus(), "默认培训状态应为计划");
+        assertEquals(0, new BigDecimal("1.5").compareTo(found.getTrainingDuration()), "培训时长应支持0.5精度");
 
-        // 更新培训
+        // 更新培训名称、状态与时长
         training.setTrainingName("GMP更新培训");
+        training.setTrainingStatus(TrainingRecordService.STATUS_DONE);
+        training.setTrainingDuration(new BigDecimal("2.5"));
         assertTrue(trainingRecordService.updateTrainingRecord(training), "更新培训记录应成功");
-        assertEquals("GMP更新培训", trainingRecordService.getTrainingRecordById(trainingId).getTrainingName(),
-                "培训名称应已更新");
+        TrainingRecord updated = trainingRecordService.getTrainingRecordById(trainingId);
+        assertEquals("GMP更新培训", updated.getTrainingName(), "培训名称应已更新");
+        assertEquals(TrainingRecordService.STATUS_DONE, updated.getTrainingStatus(), "培训状态应已更新为完成");
+        assertEquals(0, new BigDecimal("2.5").compareTo(updated.getTrainingDuration()), "培训时长应已更新");
 
-        // 到期提醒与下一次培训日期计算
+        // 到期提醒（按培训日期+培训周期动态计算）
         assertNotNull(trainingRecordService.getExpiringTrainings(30), "到期培训列表不应为空");
-        Date next = trainingRecordService.calculateNextTrainingDate(new Date(), 12);
-        assertNotNull(next, "下次培训日期计算不应为空");
 
         // 删除
         assertTrue(trainingRecordService.deleteTrainingRecord(trainingId), "删除培训记录应成功");

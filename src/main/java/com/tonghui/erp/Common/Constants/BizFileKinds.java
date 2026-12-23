@@ -147,6 +147,25 @@ public final class BizFileKinds {
 
     // endregion
 
+    // region 培训管理
+    // ===================================
+    // 培训管理
+    // ===================================
+
+    /** 培训课件 */
+    public static final String TRAINING_COURSEWARE = "TRAINING_COURSEWARE";
+
+    /** 培训记录表 */
+    public static final String TRAINING_RECORD_SHEET = "TRAINING_RECORD_SHEET";
+
+    /** 培训考核表 */
+    public static final String TRAINING_ASSESSMENT_SHEET = "TRAINING_ASSESSMENT_SHEET";
+
+    /** 培训签到表 */
+    public static final String TRAINING_SIGN_IN_SHEET = "TRAINING_SIGN_IN_SHEET";
+
+    // endregion
+
     private BizFileKinds() {
     }
 }
