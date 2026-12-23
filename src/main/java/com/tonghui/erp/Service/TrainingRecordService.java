@@ -5,16 +5,31 @@ import com.baomidou.mybatisplus.extension.service.IService;
 import com.tonghui.erp.Data.Entity.TrainingRecord;
 
 import java.time.LocalDateTime;
-import java.util.Date;
 import java.util.List;
 
 /**
  * 培训记录服务接口
  * <p>
- * 提供培训记录的CRUD操作、查询、编号生成、周期计算及到期提醒功能
+ * 提供培训记录的CRUD操作、查询、编号生成及到期提醒功能
  * </p>
  */
 public interface TrainingRecordService extends IService<TrainingRecord> {
+
+    // region 状态常量
+    // ===================================
+    // 状态常量
+    // ===================================
+
+    /** 培训状态：计划（待开展） */
+    String STATUS_PLAN = "计划";
+
+    /** 培训状态：完成（已开展） */
+    String STATUS_DONE = "完成";
+
+    /** 培训状态：取消 */
+    String STATUS_CANCELLED = "取消";
+
+    // endregion
 
     // region 基础操作
     // ===================================
@@ -87,7 +102,7 @@ public interface TrainingRecordService extends IService<TrainingRecord> {
     /**
      * 高级查询培训记录（支持多条件 + 分页）
      *
-     * @param trainingRecord    查询条件
+     * @param trainingRecord    查询条件（支持培训名称、培训类别、培训形式、培训状态）
      * @param keyword           关键字（对培训编号、培训名称进行模糊匹配，可选）
      * @param trainingDateStart 培训日期开始
      * @param trainingDateEnd   培训日期结束
@@ -102,9 +117,9 @@ public interface TrainingRecordService extends IService<TrainingRecord> {
 
     // endregion
 
-    // region 编号生成与周期计算
+    // region 编号生成
     // ===================================
-    // 编号生成与周期计算
+    // 编号生成
     // ===================================
 
     /**
@@ -115,15 +130,6 @@ public interface TrainingRecordService extends IService<TrainingRecord> {
      */
     String generateTrainingNo();
 
-    /**
-     * 计算下次培训日期
-     *
-     * @param trainingDate 培训日期
-     * @param cycleMonths  培训周期（月）
-     * @return 下次培训日期
-     */
-    Date calculateNextTrainingDate(Date trainingDate, Integer cycleMonths);
-
     // endregion
 
     // region 到期提醒
@@ -132,21 +138,15 @@ public interface TrainingRecordService extends IService<TrainingRecord> {
     // ===================================
 
     /**
-     * 查询即将到期的培训记录
+     * 查询已到期的培训记录
+     * <p>
+     * 到期日按 培训日期 + 培训周期(月) 动态计算，排除已取消的记录
+     * </p>
      *
      * @param days 提前天数
-     * @return 即将到期的培训记录列表
+     * @return 到期培训记录列表
      */
     List<TrainingRecord> getExpiringTrainings(int days);
-
-    /**
-     * 更新预警状态
-     *
-     * @param id     培训记录ID
-     * @param status 预警状态（0未处理/1已处理/2不再提醒）
-     * @return 是否成功
-     */
-    boolean updateReminderStatus(Long id, Integer status);
 
     // endregion
 }

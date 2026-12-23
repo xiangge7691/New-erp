@@ -6,8 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
-import org.springframework.format.annotation.DateTimeFormat;
 
+import java.math.BigDecimal;
 import java.util.Date;
 
 /**
@@ -61,6 +61,12 @@ public class TrainingRecord extends AuditEntity {
     @TableField(value = "training_form")
     private String trainingForm;
 
+    /**
+     * 培训状态（计划/完成/取消）
+     */
+    @TableField(value = "training_status")
+    private String trainingStatus;
+
     // endregion
 
     // region 培训详情字段
@@ -81,10 +87,10 @@ public class TrainingRecord extends AuditEntity {
     private Date trainingDate;
 
     /**
-     * 培训时长（小时）
+     * 培训时长（小时，支持 0.5 小时精度）
      */
     @TableField(value = "training_duration")
-    private Integer trainingDuration;
+    private BigDecimal trainingDuration;
 
     /**
      * 培训地点
@@ -112,16 +118,10 @@ public class TrainingRecord extends AuditEntity {
     // ===================================
 
     /**
-     * 培训周期（月）
+     * 培训周期（月），下次培训到期日按培训日期 + 培训周期动态计算
      */
     @TableField(value = "training_cycle")
     private Integer trainingCycle;
-
-    /**
-     * 下次培训日期
-     */
-    @TableField(value = "next_training_date")
-    private Date nextTrainingDate;
 
     // endregion
 
@@ -135,19 +135,6 @@ public class TrainingRecord extends AuditEntity {
      */
     @TableField(value = "remark")
     private String remark;
-
-    // endregion
-
-    // region 预警状态字段
-    // ===================================
-    // 预警状态字段
-    // ===================================
-
-    /**
-     * 预警状态（0未处理/1已处理/2不再提醒）
-     */
-    @TableField(value = "reminder_status")
-    private Integer reminderStatus;
 
     // endregion
 
