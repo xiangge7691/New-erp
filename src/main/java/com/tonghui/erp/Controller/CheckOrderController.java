@@ -121,7 +121,7 @@ public class CheckOrderController extends BaseController {
      * @param warehouse 仓库名称（必填）
      * @param showZero  是否显示零库存（可选，默认false）
      * @param keyword   搜索关键词（物料名称/批号/编码，可选）
-     * @return ApiResponse&lt;List&lt;StockDetailItemDto&gt;&gt; 库存明细列表（含库存标识、系统库存）
+     * @return ApiResponse&lt;List&lt;StockDetailItemDto&gt;&gt; 库存明细列表（含库存批次ID、库存标识、系统库存）
      */
     @GetMapping("/stock-details")
     public ApiResponse<List<StockDetailItemDto>> stockDetails(
@@ -164,7 +164,8 @@ public class CheckOrderController extends BaseController {
      * 提交盘点
      * <p>
      * 自动计算差异（实盘-系统）并生成盘点结果（盘盈/盘亏/盘平），
-     * 对有差异的物料调整库存并生成盘点调整流水
+     * 对有差异的物料调整库存并生成盘点调整流水；
+     * 支持手工添加未入过库的物料明细项（盘盈新建库存行）
      * </p>
      *
      * 示例请求：
@@ -175,7 +176,14 @@ public class CheckOrderController extends BaseController {
      *   "items": [
      *     {
      *       "inventoryKey": "Y0084_原料仓_HG20260501",
+     *       "stockId": 123,
      *       "actualStock": 4.800
+     *     },
+     *     {
+     *       "itemCode": "Y0084",
+     *       "batchNo": "HG20260501",
+     *       "stockStatus": "合格",
+     *       "actualStock": 2.000
      *     }
      *   ]
      * }
@@ -183,7 +191,14 @@ public class CheckOrderController extends BaseController {
      * @param dto 盘点请求体：
      *            <ul>
      *              <li>warehouse：盘点仓库名称（必填）</li>
-     *              <li>items：盘点明细（必填），每项含 inventoryKey（库存标识：编码_仓库_批号）与 actualStock（实盘数量，不能为负数）</li>
+     *              <li>items：盘点明细（必填），每项可用下列任一方式定位：
+     *                <ul>
+     *                  <li>stockId：库存批次ID（可选，优先，兼容无入库单的盘点盘盈库存行）</li>
+     *                  <li>inventoryKey：库存标识（编码_入库单号）</li>
+     *                  <li>itemCode + batchNo（+ stockStatus，默认合格）：手工添加的物料明细项（未入过库/无库存行），按盘盈处理；实盘数量须大于0</li>
+     *                </ul>
+     *              </li>
+     *              <li>actualStock：实盘数量（不能为负数）</li>
      *            </ul>
      * @return ApiResponse&lt;CheckOrder&gt; 创建后的盘点单（含单号与统计结果）
      */

@@ -67,4 +67,9 @@ public class CheckOrderDetailItemDto {
      * 计量单位
      */
     private String unit;
+
+    /**
+     * 是否手工添加的物料明细：1是/0否
+     */
+    private Integer manualAdd;
 }

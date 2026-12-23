@@ -24,6 +24,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -445,6 +446,88 @@ public class TransferOrderServiceTest {
         } finally {
             cleanup(sourceStockId, orderId);
         }
+    }
+
+    /**
+     * 测试按 stockId 调拨无入库单的库存行（盘点盘盈新建的库存）
+     * <p>
+     * 源库存无入库单（stock_in_id 为空）：按 stockId 定位调拨，
+     * 目标仓首次调拨新建库存行，二次调拨累加到同一目标库存行
+     * </p>
+     */
+    @Test
+    public void testCreateTransferOrderByStockIdWithoutInbound() {
+        Long sourceStockId = null;
+        Long orderId = null;
+        Long order2Id = null;
+        try {
+            Stock stock = new Stock();
+            stock.setProdUnitId(fromUnitId);
+            stock.setItemType("material");
+            stock.setItemCode(TEST_ITEM_CODE);
+            stock.setItemName(TEST_ITEM_NAME);
+            stock.setCategoryName(TEST_CATEGORY);
+            stock.setUnitName(TEST_UNIT);
+            stock.setBatchNumber(TEST_BATCH);
+            stock.setQuantity(new BigDecimal("2.0"));
+            stock.setUnitPrice(new BigDecimal("10.00"));
+            stock.setStockStatus("合格");
+            stockMapper.insert(stock);
+            sourceStockId = stock.getStockId();
+
+            TransferOrder order = transferOrderService.createTransferOrder(
+                    buildStockIdTransferDto(sourceStockId, new BigDecimal("0.5")));
+            orderId = order.getId();
+
+            // 源库存扣减
+            Stock source = stockMapper.selectById(sourceStockId);
+            assertEquals(0, new BigDecimal("1.5").compareTo(source.getQuantity()), "源库存应为1.5");
+            // 目标仓新建库存行且不关联入库单
+            List<Stock> dests = stockMapper.selectList(new QueryWrapper<Stock>()
+                    .eq("prod_unit_id", toUnitId)
+                    .eq("item_code", TEST_ITEM_CODE)
+                    .eq("batch_number", TEST_BATCH));
+            assertEquals(1, dests.size(), "目标仓应生成1条库存行");
+            assertEquals(0, new BigDecimal("0.5").compareTo(dests.get(0).getQuantity()), "目标库存应为0.5");
+            assertNull(dests.get(0).getStockInId(), "目标库存行应继承空入库单");
+            // 明细落库校验
+            TransferOrderDetail detail = transferOrderDetailMapper.selectList(
+                    new QueryWrapper<TransferOrderDetail>().eq("transfer_order_id", orderId)).get(0);
+            assertEquals(sourceStockId, detail.getSrcStockId(), "明细应记录源库存批次ID");
+            assertNotNull(detail.getSrcInventoryKey(), "明细库存标识不能为空");
+
+            // 二次调拨应累加到同一目标库存行（无入库单按 IS NULL 匹配）
+            TransferOrder order2 = transferOrderService.createTransferOrder(
+                    buildStockIdTransferDto(sourceStockId, new BigDecimal("0.5")));
+            order2Id = order2.getId();
+            List<Stock> dests2 = stockMapper.selectList(new QueryWrapper<Stock>()
+                    .eq("prod_unit_id", toUnitId)
+                    .eq("item_code", TEST_ITEM_CODE)
+                    .eq("batch_number", TEST_BATCH));
+            assertEquals(1, dests2.size(), "第二次调拨应累加到同一目标库存行，不重复新建");
+            assertEquals(0, new BigDecimal("1.0").compareTo(dests2.get(0).getQuantity()), "目标库存应为1.0");
+        } finally {
+            cleanup(null, order2Id);
+            cleanup(sourceStockId, orderId);
+        }
+    }
+
+    /**
+     * 构建按 stockId 调拨的请求
+     *
+     * @param stockId 调出库存批次ID
+     * @param qty     调拨数量
+     * @return 调拨请求
+     */
+    private TransferOrderCreateDto buildStockIdTransferDto(Long stockId, BigDecimal qty) {
+        TransferOrderCreateDto dto = new TransferOrderCreateDto();
+        dto.setFromWarehouse(fromWarehouse);
+        dto.setToWarehouse(toWarehouse);
+        TransferItemRequest item = new TransferItemRequest();
+        item.setStockId(stockId);
+        item.setTransferQuantity(qty);
+        dto.setItems(List.of(item));
+        return dto;
     }
 
     // endregion

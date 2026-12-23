@@ -11,12 +11,14 @@ import com.tonghui.erp.Common.Dto.Warehouse.StockDetailItemDto;
 import com.tonghui.erp.Common.utils.EntityUtils;
 import com.tonghui.erp.Data.Entity.CheckOrder;
 import com.tonghui.erp.Data.Entity.CheckOrderDetail;
+import com.tonghui.erp.Data.Entity.Material;
 import com.tonghui.erp.Data.Entity.ProductionUnit;
 import com.tonghui.erp.Data.Entity.Stock;
 import com.tonghui.erp.Data.Entity.StockIn;
 import com.tonghui.erp.Data.Entity.User;
 import com.tonghui.erp.Data.mapper.CheckOrderDetailMapper;
 import com.tonghui.erp.Data.mapper.CheckOrderMapper;
+import com.tonghui.erp.Data.mapper.MaterialMapper;
 import com.tonghui.erp.Data.mapper.ProductionUnitMapper;
 import com.tonghui.erp.Data.mapper.StockMapper;
 import com.tonghui.erp.Data.mapper.StockInMapper;
@@ -33,8 +35,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -66,6 +70,9 @@ public class CheckOrderServiceImpl extends ServiceImpl<CheckOrderMapper, CheckOr
 
     @Autowired
     private ProductionUnitMapper productionUnitMapper;
+
+    @Autowired
+    private MaterialMapper materialMapper;
 
     @Autowired
     private StockService stockService;
@@ -170,6 +177,7 @@ public class CheckOrderServiceImpl extends ServiceImpl<CheckOrderMapper, CheckOr
 
         return stocks.stream().map(stock -> {
             StockDetailItemDto dto = new StockDetailItemDto();
+            dto.setStockId(stock.getStockId());
             dto.setInventoryKey(stock.getItemCode() + "_" + inCodeMap.getOrDefault(stock.getStockInId(), ""));
             dto.setMaterialCode(stock.getItemCode());
             dto.setMaterialName(stock.getItemName());
@@ -214,15 +222,90 @@ public class CheckOrderServiceImpl extends ServiceImpl<CheckOrderMapper, CheckOr
 
         // 逐项校验并计算差异与统计
         List<CheckOrderDetail> details = new ArrayList<>();
+        // 与 details 一一对应：手工添加且无库存行时为待新建的库存模板，否则为 null
+        List<Stock> pendingNewStocks = new ArrayList<>();
+        // 同一盘点单内已出现的库存批次，防止同一批次被重复盘点
+        Set<Long> seenStockIds = new HashSet<>();
+        // 同一盘点单内手工添加明细的 物料+批号+状态 去重键
+        Set<String> seenManualKeys = new HashSet<>();
         int profitCount = 0;
         int lossCount = 0;
         int matchCount = 0;
         for (CheckItemRequest item : dto.getItems()) {
             if (item.getActualStock() == null || item.getActualStock().compareTo(BigDecimal.ZERO) < 0) {
-                throw new RuntimeException("实盘数量不能为负数: " + item.getInventoryKey());
+                throw new RuntimeException("实盘数量不能为负数: " + describeItem(item));
             }
-            Stock stock = resolveStock(item.getInventoryKey(), dto.getWarehouse(), prodUnitId);
-            BigDecimal systemStock = stock.getQuantity();
+
+            Stock stock = null;
+            Stock newStock = null;
+            int manualAdd = 0;
+            if (item.getStockId() != null) {
+                // 指定库存批次ID（优先于库存标识，兼容无入库单的盘点盘盈库存行）
+                stock = stockMapper.selectById(item.getStockId());
+                if (stock == null) {
+                    throw new RuntimeException("库存记录不存在: stockId=" + item.getStockId());
+                }
+                if (!prodUnitId.equals(stock.getProdUnitId())) {
+                    throw new RuntimeException("库存记录不属于盘点仓库: " + stock.getItemName());
+                }
+            } else if (StringUtils.hasText(item.getInventoryKey())) {
+                stock = resolveStock(item.getInventoryKey(), dto.getWarehouse(), prodUnitId);
+            } else {
+                // 手工添加的物料明细项（未入过库、无库存行）
+                manualAdd = 1;
+                if (!StringUtils.hasText(item.getItemCode())) {
+                    throw new RuntimeException("库存标识与物料编码不能同时为空");
+                }
+                if (item.getActualStock().compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new RuntimeException("手工添加明细的实盘数量必须大于0: " + item.getItemCode());
+                }
+                if (!StringUtils.hasText(item.getBatchNo())) {
+                    throw new RuntimeException("手工添加明细的批号不能为空: " + item.getItemCode());
+                }
+                Material material = resolveMaterialByCode(item.getItemCode().trim());
+                String batchNo = item.getBatchNo().trim();
+                String stockStatus = normalizeStockStatus(item.getStockStatus());
+                // 同单内手工明细按 物料+批号+状态 去重，防止重复盘盈
+                String manualKey = material.getMaterialCode() + "|" + batchNo + "|" + stockStatus;
+                if (!seenManualKeys.add(manualKey)) {
+                    throw new RuntimeException("盘点明细重复：同一物料同批号同状态仅允许出现一次: " + describeItem(item));
+                }
+                // 同物料+仓库+批号+状态已存在库存行时合并盘盈，避免拆出重复批次
+                List<Stock> candidates = stockMapper.selectList(new QueryWrapper<Stock>()
+                        .eq("item_code", material.getMaterialCode())
+                        .eq("prod_unit_id", prodUnitId)
+                        .eq("batch_number", batchNo)
+                        .eq("stock_status", stockStatus));
+                if (candidates.size() > 1) {
+                    throw new RuntimeException("存在多个同物料同批号库存批次，请从库存明细中选择: "
+                            + material.getMaterialCode() + " / " + batchNo);
+                } else if (candidates.size() == 1) {
+                    stock = candidates.get(0);
+                } else {
+                    // 无库存行：记录待新建的库存模板，执行调整时落库（盘盈）
+                    newStock = new Stock();
+                    newStock.setProdUnitId(prodUnitId);
+                    newStock.setItemType("material");
+                    newStock.setItemId(material.getMaterialId());
+                    newStock.setItemCode(material.getMaterialCode());
+                    newStock.setItemName(material.getMaterialName());
+                    newStock.setCategoryName(material.getCategoryName());
+                    newStock.setUnitName(material.getUnitName());
+                    newStock.setBatchNumber(batchNo);
+                    newStock.setStockStatus(stockStatus);
+                    newStock.setQuantity(item.getActualStock());
+                }
+            }
+
+            BigDecimal systemStock;
+            if (stock != null) {
+                if (!seenStockIds.add(stock.getStockId())) {
+                    throw new RuntimeException("盘点明细重复：同一库存批次仅允许出现一次: " + describeItem(item));
+                }
+                systemStock = stock.getQuantity();
+            } else {
+                systemStock = BigDecimal.ZERO;
+            }
             BigDecimal difference = item.getActualStock().subtract(systemStock);
             int cmp = difference.compareTo(BigDecimal.ZERO);
             String result = cmp > 0 ? "盘盈" : (cmp < 0 ? "盘亏" : "盘平");
@@ -235,20 +318,37 @@ public class CheckOrderServiceImpl extends ServiceImpl<CheckOrderMapper, CheckOr
             }
 
             CheckOrderDetail detail = new CheckOrderDetail();
-            detail.setStockId(stock.getStockId());
-            detail.setInventoryKey(item.getInventoryKey());
-            detail.setMaterialCode(stock.getItemCode());
-            detail.setMaterialName(stock.getItemName());
-            detail.setCategory(stock.getCategoryName());
-            detail.setBatchNo(stock.getBatchNumber());
+            detail.setManualAdd(manualAdd);
+            if (newStock != null) {
+                detail.setStockId(null);
+                detail.setInventoryKey(buildManualInventoryKey(newStock.getItemCode(), newStock.getBatchNumber()));
+                detail.setMaterialCode(newStock.getItemCode());
+                detail.setMaterialName(newStock.getItemName());
+                detail.setCategory(newStock.getCategoryName());
+                detail.setBatchNo(newStock.getBatchNumber());
+                detail.setStatus(String.valueOf(newStock.getStockStatus()));
+                detail.setUnit(newStock.getUnitName());
+            } else {
+                detail.setStockId(stock.getStockId());
+                detail.setInventoryKey(manualAdd == 1
+                        ? buildManualInventoryKey(stock.getItemCode(), StringUtils.hasText(item.getBatchNo())
+                                ? item.getBatchNo().trim() : stock.getBatchNumber())
+                        : (StringUtils.hasText(item.getInventoryKey())
+                                ? item.getInventoryKey() : buildStockInventoryKey(stock)));
+                detail.setMaterialCode(stock.getItemCode());
+                detail.setMaterialName(stock.getItemName());
+                detail.setCategory(stock.getCategoryName());
+                detail.setBatchNo(stock.getBatchNumber());
+                detail.setStatus(stock.getStockStatus() != null ? String.valueOf(stock.getStockStatus()) : "合格");
+                detail.setUnit(stock.getUnitName());
+            }
             detail.setWarehouse(dto.getWarehouse());
-            detail.setStatus(stock.getStockStatus() != null ? String.valueOf(stock.getStockStatus()) : "合格");
             detail.setSystemStock(systemStock);
             detail.setActualStock(item.getActualStock());
             detail.setDifference(difference);
             detail.setResult(result);
-            detail.setUnit(stock.getUnitName());
             details.add(detail);
+            pendingNewStocks.add(newStock);
         }
 
         // 保存主表（带编号冲突重试）
@@ -276,8 +376,8 @@ public class CheckOrderServiceImpl extends ServiceImpl<CheckOrderMapper, CheckOr
         }
 
         // 逐项调整库存并写流水
-        for (CheckOrderDetail detail : details) {
-            applyCheckAdjustment(order.getId(), order.getCheckNo(), detail);
+        for (int i = 0; i < details.size(); i++) {
+            applyCheckAdjustment(order.getId(), order.getCheckNo(), details.get(i), pendingNewStocks.get(i));
         }
 
         return order;
@@ -287,33 +387,44 @@ public class CheckOrderServiceImpl extends ServiceImpl<CheckOrderMapper, CheckOr
      * 执行单条盘点库存调整并写流水
      * <p>
      * 差异不为0时调整库存数量（盘盈加正差异、盘亏加负差异），
-     * 生成盘盈入库（正变动）或盘亏出库（负变动）流水
+     * 生成盘盈入库（正变动）或盘亏出库（负变动）流水；
+     * 手工添加且无库存行的物料明细先新建库存行，再写盘盈入库流水
      * </p>
      *
      * @param orderId  盘点单主表ID
      * @param checkNo  盘点单号（流水关联单据号）
      * @param detail   盘点明细（含差异与结果）
+     * @param newStock 手工添加且无库存行时的待新建库存模板（有库存行时为null）
      */
-    private void applyCheckAdjustment(Long orderId, String checkNo, CheckOrderDetail detail) {
-        int cmp = detail.getDifference().compareTo(BigDecimal.ZERO);
-        if (cmp != 0) {
-            Stock stock = stockMapper.selectById(detail.getStockId());
-            if (stock == null) {
-                throw new RuntimeException("库存记录不存在: " + detail.getMaterialName());
-            }
-            BigDecimal before = stock.getQuantity();
-            BigDecimal after = before.add(detail.getDifference());
-            // 盘亏不会导致负库存（差异 >= -系统库存），兜底钳制到0
-            if (after.compareTo(BigDecimal.ZERO) < 0) {
-                after = BigDecimal.ZERO;
-            }
-            stock.setQuantity(after);
-            stockMapper.updateById(stock);
+    private void applyCheckAdjustment(Long orderId, String checkNo, CheckOrderDetail detail, Stock newStock) {
+        if (newStock != null) {
+            // 手工添加的物料明细无库存行：新建库存行（盘点盘盈）
+            newStock.setRemark("盘点盘盈新建");
+            stockMapper.insert(newStock);
+            detail.setStockId(newStock.getStockId());
+            stockService.insertTransaction(newStock, "盘盈入库", "check", orderId, checkNo,
+                    "盘点单: " + orderId, BigDecimal.ZERO, detail.getDifference());
+        } else {
+            int cmp = detail.getDifference().compareTo(BigDecimal.ZERO);
+            if (cmp != 0) {
+                Stock stock = stockMapper.selectById(detail.getStockId());
+                if (stock == null) {
+                    throw new RuntimeException("库存记录不存在: " + detail.getMaterialName());
+                }
+                BigDecimal before = stock.getQuantity();
+                BigDecimal after = before.add(detail.getDifference());
+                // 盘亏不会导致负库存（差异 >= -系统库存），兜底钳制到0
+                if (after.compareTo(BigDecimal.ZERO) < 0) {
+                    after = BigDecimal.ZERO;
+                }
+                stock.setQuantity(after);
+                stockMapper.updateById(stock);
 
-            // 写入盘点调整流水（盘盈为正变动、盘亏为负变动）
-            String transactionType = cmp > 0 ? "盘盈入库" : "盘亏出库";
-            stockService.insertTransaction(stock, transactionType, "check", orderId, checkNo,
-                    "盘点单: " + orderId, before, detail.getDifference());
+                // 写入盘点调整流水（盘盈为正变动、盘亏为负变动）
+                String transactionType = cmp > 0 ? "盘盈入库" : "盘亏出库";
+                stockService.insertTransaction(stock, transactionType, "check", orderId, checkNo,
+                        "盘点单: " + orderId, before, detail.getDifference());
+            }
         }
 
         // 落库明细
@@ -360,6 +471,7 @@ public class CheckOrderServiceImpl extends ServiceImpl<CheckOrderMapper, CheckOr
             item.setDifference(d.getDifference());
             item.setResult(d.getResult());
             item.setUnit(d.getUnit());
+            item.setManualAdd(d.getManualAdd());
             return item;
         }).toList());
         return dto;
@@ -371,6 +483,84 @@ public class CheckOrderServiceImpl extends ServiceImpl<CheckOrderMapper, CheckOr
     // ===================================
     // 私有工具方法
     // ===================================
+
+    /**
+     * 描述盘点请求项（用于异常提示）
+     *
+     * @param item 盘点请求项
+     * @return 可读描述（库存标识/物料编码/库存批次ID）
+     */
+    private String describeItem(CheckItemRequest item) {
+        if (StringUtils.hasText(item.getInventoryKey())) {
+            return item.getInventoryKey();
+        }
+        if (StringUtils.hasText(item.getItemCode())) {
+            return item.getItemCode() + (StringUtils.hasText(item.getBatchNo()) ? " / " + item.getBatchNo() : "");
+        }
+        return item.getStockId() != null ? "stockId=" + item.getStockId() : "未指定物料";
+    }
+
+    /**
+     * 按物料编码查询物料主数据
+     *
+     * @param materialCode 物料编码
+     * @return 物料主数据
+     */
+    private Material resolveMaterialByCode(String materialCode) {
+        List<Material> materials = materialMapper.selectList(
+                new QueryWrapper<Material>().eq("material_code", materialCode));
+        if (materials.isEmpty()) {
+            throw new RuntimeException("物料不存在: " + materialCode);
+        }
+        return materials.get(0);
+    }
+
+    /**
+     * 规范化库存状态（为空默认合格，仅允许合格/待检/不合格）
+     *
+     * @param stockStatus 请求中的库存状态
+     * @return 规范化后的库存状态
+     */
+    private String normalizeStockStatus(String stockStatus) {
+        if (!StringUtils.hasText(stockStatus)) {
+            return "合格";
+        }
+        String value = stockStatus.trim();
+        if (!"合格".equals(value) && !"待检".equals(value) && !"不合格".equals(value)) {
+            throw new RuntimeException("库存状态只能是合格/待检/不合格: " + value);
+        }
+        return value;
+    }
+
+    /**
+     * 按库存批次反推库存标识（格式：物料编码_入库单号）
+     *
+     * @param stock 库存批次
+     * @return 库存标识
+     */
+    private String buildStockInventoryKey(Stock stock) {
+        String inCode = null;
+        if (stock.getStockInId() != null) {
+            StockIn stockIn = stockInMapper.selectById(stock.getStockInId());
+            if (stockIn != null) {
+                inCode = stockIn.getInCode();
+            }
+        }
+        return stock.getItemCode() + "_" + (inCode != null ? inCode : "");
+    }
+
+    /**
+     * 构建手工添加明细的库存标识（格式：MANUAL:物料编码:批号，超出列长度截断）
+     *
+     * @param materialCode 物料编码
+     * @param batchNo      批号
+     * @return 库存标识
+     */
+    private String buildManualInventoryKey(String materialCode, String batchNo) {
+        String key = "MANUAL:" + (materialCode != null ? materialCode : "")
+                + ":" + (batchNo != null ? batchNo : "");
+        return key.length() <= 100 ? key : key.substring(0, 100);
+    }
 
     /**
      * 生成盘点单号（PD-YYYYMMDD-NNN）

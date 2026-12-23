@@ -322,6 +322,7 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
 
         return details.stream().map(detail -> {
             OutOrderMaterialDto dto = new OutOrderMaterialDto();
+            dto.setStockId(detail.getStockId());
             // 按 物料编码_入库单号 格式构建库存标识
             Long stockInId = stockToInIdMap.get(detail.getStockId());
             String inCode = stockInId != null ? inCodeMap.get(stockInId) : null;
@@ -389,9 +390,9 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         BigDecimal totalAmount = BigDecimal.ZERO;
         for (ReturnItemRequest item : dto.getItems()) {
             if (item.getReturnQuantity() == null || item.getReturnQuantity().compareTo(BigDecimal.ZERO) <= 0) {
-                throw new RuntimeException("退库数量必须大于0: " + item.getInventoryKey());
+                throw new RuntimeException("退库数量必须大于0: " + describeReturnItem(item));
             }
-            StockOutDetail outDetail = resolveOutDetail(out.getOutId(), item.getInventoryKey(), warehouseName);
+            StockOutDetail outDetail = resolveOutDetail(out.getOutId(), item, warehouseName);
             BigDecimal returned = returnedMap.getOrDefault(outDetail.getOutDetailId(), BigDecimal.ZERO);
             BigDecimal available = calcAvailable(outDetail.getQuantity(), returned);
             if (item.getReturnQuantity().compareTo(available) > 0) {
@@ -408,7 +409,8 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
 
             ReturnOrderDetail detail = new ReturnOrderDetail();
             detail.setOutDetailId(outDetail.getOutDetailId());
-            detail.setInventoryKey(item.getInventoryKey());
+            detail.setInventoryKey(StringUtils.hasText(item.getInventoryKey())
+                    ? item.getInventoryKey() : buildReturnInventoryKey(outDetail));
             detail.setMaterialCode(outDetail.getItemCode());
             detail.setMaterialName(outDetail.getItemName());
             detail.setCategory(outDetail.getCategoryName());
@@ -629,18 +631,61 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
     }
 
     /**
-     * 根据出库单ID与库存标识定位出库明细
+     * 描述退库请求项（用于异常提示）
+     *
+     * @param item 退库请求项
+     * @return 可读描述
+     */
+    private String describeReturnItem(ReturnItemRequest item) {
+        if (StringUtils.hasText(item.getInventoryKey())) {
+            return item.getInventoryKey();
+        }
+        return item.getStockId() != null ? "stockId=" + item.getStockId() : "未指定库存批次";
+    }
+
+    /**
+     * 根据出库明细反推退库明细的库存标识（格式：物料编码_入库单号）
+     *
+     * @param outDetail 出库明细
+     * @return 库存标识
+     */
+    private String buildReturnInventoryKey(StockOutDetail outDetail) {
+        String inCode = outDetail.getRelatedInCode();
+        if (!StringUtils.hasText(inCode) && outDetail.getStockId() != null) {
+            List<Stock> stocks = stockMapper.selectBatchIdsIncludeDeleted(List.of(outDetail.getStockId()));
+            if (!stocks.isEmpty() && stocks.get(0).getStockInId() != null) {
+                StockIn stockIn = stockInMapper.selectById(stocks.get(0).getStockInId());
+                if (stockIn != null) {
+                    inCode = stockIn.getInCode();
+                }
+            }
+        }
+        return outDetail.getItemCode() + "_" + (inCode != null ? inCode : "");
+    }
+
+    /**
+     * 根据出库单ID与退库请求项定位出库明细
      * <p>
-     * 库存标识格式：物料编码_入库单号，按 出库单+编码+入库单ID 精确定位明细行
+     * 优先按 stockId 定位（库存批次ID），未传时按库存标识（物料编码_入库单号）
+     * 以 出库单+编码+入库单ID 精确定位明细行
      * </p>
      *
      * @param outId         出库单ID
-     * @param inventoryKey  库存标识（物料编码_入库单号）
+     * @param item          退库请求项
      * @param warehouseName 仓库名称
      * @return 出库明细记录
      */
-    private StockOutDetail resolveOutDetail(Long outId, String inventoryKey, String warehouseName) {
-        String[] parts = parseInventoryKey(inventoryKey);
+    private StockOutDetail resolveOutDetail(Long outId, ReturnItemRequest item, String warehouseName) {
+        if (item.getStockId() != null) {
+            List<StockOutDetail> details = stockOutDetailMapper.selectList(new QueryWrapper<StockOutDetail>()
+                    .eq("out_id", outId)
+                    .eq("stock_id", item.getStockId()));
+            if (details.isEmpty()) {
+                throw new RuntimeException("出库明细不存在: stockId=" + item.getStockId());
+            }
+            return details.get(0);
+        }
+        String[] parts = parseInventoryKey(item.getInventoryKey());
         String itemCode = parts[0];
         String inCode = parts[1];
         // 通过入库单号反查 stockInId
@@ -652,13 +697,13 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         // 注意：原库存行可能已因出库清零被软删除，退库需按出库明细重建库存，故此处必须能查到被软删除的行
         Stock stock = stockMapper.selectByItemAndStockInIncludeDeleted(itemCode, stockIn.getInId());
         if (stock == null) {
-            throw new RuntimeException("库存记录不存在: " + inventoryKey);
+            throw new RuntimeException("库存记录不存在: " + item.getInventoryKey());
         }
         List<StockOutDetail> details = stockOutDetailMapper.selectList(new QueryWrapper<StockOutDetail>()
                 .eq("out_id", outId)
                 .eq("stock_id", stock.getStockId()));
         if (details.isEmpty()) {
-            throw new RuntimeException("出库明细不存在: " + inventoryKey);
+            throw new RuntimeException("出库明细不存在: " + item.getInventoryKey());
         }
         return details.get(0);
     }
