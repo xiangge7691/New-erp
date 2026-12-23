@@ -52,10 +52,11 @@ public interface CheckOrderService extends IService<CheckOrder> {
      * 提交盘点
      * <p>
      * 自动计算差异（实盘-系统）并生成盘点结果（盘盈/盘亏/盘平），
-     * 对有差异的物料调整库存并生成盘点调整流水，保存盘点单主表与明细
+     * 对有差异的物料调整库存并生成盘点调整流水，保存盘点单主表与明细；
+     * 支持手工添加未入过库的物料明细项（盘盈新建库存行）
      * </p>
      *
-     * @param dto 盘点请求（仓库+明细）
+     * @param dto 盘点请求（仓库+明细；明细支持库存批次ID/库存标识/手工物料三种定位方式）
      * @return 创建后的盘点单（含单号与统计结果）
      */
     CheckOrder createCheckOrder(CheckOrderCreateDto dto);

@@ -14,7 +14,12 @@ import java.math.BigDecimal;
 public class OutOrderMaterialDto {
 
     /**
-     * 库存标识（格式：物料编码_仓库名_批号）
+     * 库存批次ID
+     */
+    private Long stockId;
+
+    /**
+     * 库存标识（格式：物料编码_入库单号）
      */
     private String inventoryKey;
 

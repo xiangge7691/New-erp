@@ -7,14 +7,20 @@ import java.math.BigDecimal;
 /**
  * 调拨请求项DTO
  * <p>
- * 指定要调拨的库存批次（库存标识：编码_仓库_批号）及调拨数量
+ * 指定要调拨的库存批次及调拨数量：优先按 stockId 定位（兼容无入库单的盘点盘盈库存行），
+ * 未传 stockId 时按库存标识（物料编码_入库单号）定位
  * </p>
  */
 @Data
 public class TransferItemRequest {
 
     /**
-     * 调出库存标识（格式：物料编码_仓库名_批号）
+     * 调出库存批次ID（可选，优先于库存标识）
+     */
+    private Long stockId;
+
+    /**
+     * 调出库存标识（格式：物料编码_入库单号）
      */
     private String inventoryKey;
 
