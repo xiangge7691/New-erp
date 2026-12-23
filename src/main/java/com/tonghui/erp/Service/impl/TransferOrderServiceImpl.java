@@ -217,6 +217,7 @@ public class TransferOrderServiceImpl extends ServiceImpl<TransferOrderMapper, T
 
         return stocks.stream().map(stock -> {
             MaterialBatchDto dto = new MaterialBatchDto();
+            dto.setStockId(stock.getStockId());
             dto.setInventoryKey(buildInventoryKey(stock.getItemCode(), inCodeMap.get(stock.getStockInId())));
             dto.setMaterialCode(stock.getItemCode());
             dto.setMaterialName(stock.getItemName());
@@ -274,9 +275,9 @@ public class TransferOrderServiceImpl extends ServiceImpl<TransferOrderMapper, T
         BigDecimal totalAmount = BigDecimal.ZERO;
         for (TransferItemRequest item : dto.getItems()) {
             if (item.getTransferQuantity() == null || item.getTransferQuantity().compareTo(BigDecimal.ZERO) <= 0) {
-                throw new RuntimeException("调拨数量必须大于0: " + item.getInventoryKey());
+                throw new RuntimeException("调拨数量必须大于0: " + describeTransferItem(item));
             }
-            Stock src = resolveSrcStock(item.getInventoryKey(), dto.getFromWarehouse(), fromUnitId);
+            Stock src = resolveSrcStock(item, dto.getFromWarehouse(), fromUnitId);
             if (item.getTransferQuantity().compareTo(src.getQuantity()) > 0) {
                 throw new RuntimeException("调拨数量不能超过调出仓库库存: " + src.getItemName()
                         + "（当前 " + src.getQuantity().toPlainString()
@@ -291,7 +292,7 @@ public class TransferOrderServiceImpl extends ServiceImpl<TransferOrderMapper, T
 
             TransferOrderDetail detail = new TransferOrderDetail();
             detail.setSrcStockId(src.getStockId());
-            detail.setSrcInventoryKey(item.getInventoryKey());
+            detail.setSrcInventoryKey(resolveSrcInventoryKey(item, src));
             // 调入方入库单号在调拨确认时生成，此处用物料编码占位
             detail.setDstInventoryKey(src.getItemCode());
             detail.setMaterialCode(src.getItemCode());
@@ -374,7 +375,12 @@ public class TransferOrderServiceImpl extends ServiceImpl<TransferOrderMapper, T
         dstWrapper.eq("item_code", detail.getMaterialCode());
         dstWrapper.eq("prod_unit_id", toUnitId);
         dstWrapper.eq("batch_number", detail.getBatchNo());
-        dstWrapper.eq("stock_in_id", src.getStockInId());
+        // 盘点盘盈新建的库存行无入库单（stock_in_id 为空），按 IS NULL 匹配避免重复建批次
+        if (src.getStockInId() != null) {
+            dstWrapper.eq("stock_in_id", src.getStockInId());
+        } else {
+            dstWrapper.isNull("stock_in_id");
+        }
         Stock dst = stockMapper.selectOne(dstWrapper);
         BigDecimal dstBefore;
         if (dst != null) {
@@ -503,6 +509,66 @@ public class TransferOrderServiceImpl extends ServiceImpl<TransferOrderMapper, T
             throw new RuntimeException("仓库不存在: " + warehouse);
         }
         return units.get(0).getProdUnitId();
+    }
+
+    /**
+     * 根据调拨请求项定位调出库存记录
+     * <p>
+     * 优先按 stockId 定位（兼容无入库单的盘点盘盈库存行），未传时按库存标识反查
+     * </p>
+     *
+     * @param item       调拨请求项
+     * @param warehouse  调出仓库名称
+     * @param prodUnitId 调出生产单位ID
+     * @return 调出库存记录
+     */
+    private Stock resolveSrcStock(TransferItemRequest item, String warehouse, Long prodUnitId) {
+        if (item.getStockId() != null) {
+            Stock stock = stockMapper.selectById(item.getStockId());
+            if (stock == null) {
+                throw new RuntimeException("库存记录不存在: stockId=" + item.getStockId());
+            }
+            if (!prodUnitId.equals(stock.getProdUnitId())) {
+                throw new RuntimeException("库存记录不属于调出仓库: " + stock.getItemName());
+            }
+            return stock;
+        }
+        return resolveSrcStock(item.getInventoryKey(), warehouse, prodUnitId);
+    }
+
+    /**
+     * 描述调拨请求项（用于异常提示）
+     *
+     * @param item 调拨请求项
+     * @return 可读描述
+     */
+    private String describeTransferItem(TransferItemRequest item) {
+        if (StringUtils.hasText(item.getInventoryKey())) {
+            return item.getInventoryKey();
+        }
+        return item.getStockId() != null ? "stockId=" + item.getStockId() : "未指定库存批次";
+    }
+
+    /**
+     * 解析调拨明细的来源库存标识
+     * <p>请求未传库存标识（按 stockId 定位）时，按库存批次反推 物料编码_入库单号</p>
+     *
+     * @param item 调拨请求项
+     * @param src  调出库存记录
+     * @return 库存标识
+     */
+    private String resolveSrcInventoryKey(TransferItemRequest item, Stock src) {
+        if (StringUtils.hasText(item.getInventoryKey())) {
+            return item.getInventoryKey();
+        }
+        String inCode = null;
+        if (src.getStockInId() != null) {
+            StockIn stockIn = stockInMapper.selectById(src.getStockInId());
+            if (stockIn != null) {
+                inCode = stockIn.getInCode();
+            }
+        }
+        return buildInventoryKey(src.getItemCode(), inCode);
     }
 
     /**

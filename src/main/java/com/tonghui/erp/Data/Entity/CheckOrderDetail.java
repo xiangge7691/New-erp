@@ -120,6 +120,12 @@ public class CheckOrderDetail {
     @TableField(value = "unit")
     private String unit;
 
+    /**
+     * 是否手工添加的物料明细：1是/0否
+     */
+    @TableField(value = "manual_add")
+    private Integer manualAdd;
+
     // endregion
 
     // region 状态字段
