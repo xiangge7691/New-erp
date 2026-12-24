@@ -71,6 +71,8 @@ class PdaProductionPlanQtyTest {
     private UnitMapper unitMapper;
     @Mock
     private PerformanceGenerationService performanceGenerationService;
+    @Mock
+    private ProcessInspectionGateService gateService;
 
     @InjectMocks
     private PdaProductionServiceImpl pdaProductionService;

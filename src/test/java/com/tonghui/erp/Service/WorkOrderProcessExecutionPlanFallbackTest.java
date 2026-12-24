@@ -13,6 +13,7 @@ import com.tonghui.erp.Data.mapper.WorkOrderProcessExecutionMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessExecutionParticipantMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanBatchMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanMapper;
+import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanParticipantMapper;
 import com.tonghui.erp.Service.impl.WorkOrderProcessExecutionServiceImpl;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -62,6 +63,10 @@ class WorkOrderProcessExecutionPlanFallbackTest {
     private PreparationProcessTemplateMapper templateMapper;
     @Mock
     private WorkOrderProcessExecutionParticipantMapper participantMapper;
+    @Mock
+    private WorkOrderProcessPlanParticipantMapper planParticipantMapper;
+    @Mock
+    private ProcessInspectionGateService gateService;
     @Mock
     private PerformanceRecordMapper performanceRecordMapper;
     @Mock

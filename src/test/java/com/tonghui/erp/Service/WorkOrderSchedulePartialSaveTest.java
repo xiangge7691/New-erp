@@ -5,6 +5,7 @@ import com.tonghui.erp.Common.Dto.Scheduling.ProcessPlanSaveDto;
 import com.tonghui.erp.Common.Dto.Scheduling.ScheduleConflictDto;
 import com.tonghui.erp.Common.Dto.Scheduling.ScheduleSaveRequest;
 import com.tonghui.erp.Data.Entity.Equipment;
+import com.tonghui.erp.Data.Entity.PreparationProcessTemplate;
 import com.tonghui.erp.Data.Entity.ProcessType;
 import com.tonghui.erp.Data.Entity.RoomInfo;
 import com.tonghui.erp.Data.Entity.Unit;
@@ -44,6 +45,7 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -317,6 +319,100 @@ class WorkOrderSchedulePartialSaveTest {
         verify(planMapper, never()).updateById(any());
         verify(batchMapper, never()).insert(any());
         verify(participantMapper, never()).insert(any());
+    }
+
+    /**
+     * 草稿保存未传计划加工数量时保持为空，不回退工单计划数量（如实际生产自动建计划行）
+     */
+    @Test
+    void shouldKeepPlanQtyNullWhenDraftSaveWithoutPlanQty() {
+        WorkOrder order = new WorkOrder();
+        order.setWorkOrderId(470L);
+        order.setWorkOrderCode("GD202612240001");
+        order.setBatchQty(new BigDecimal("7000"));
+        when(workOrderMapper.selectById(470L)).thenReturn(order);
+        when(planMapper.selectList(any())).thenReturn(List.of());
+        when(planMapper.selectByWorkOrderIdWithDetails(470L)).thenReturn(List.of());
+        when(executionMapper.selectByWorkOrderIdWithDetails(470L)).thenReturn(List.of());
+        when(conflictService.check(any(), any(), any(), any())).thenReturn(List.of());
+        when(conflictService.checkConfigWindow(any(), any(), any())).thenReturn(List.of());
+        doAnswer(invocation -> {
+            WorkOrderProcessPlan inserted = invocation.getArgument(0);
+            inserted.setId(1L);
+            return 1;
+        }).when(planMapper).insert(any());
+
+        ProcessPlanSaveDto dto = new ProcessPlanSaveDto();
+        dto.setProcessTypeId(74L);
+        dto.setStepOrder(1);
+        ScheduleSaveRequest request = new ScheduleSaveRequest();
+        request.setWorkOrderId(470L);
+        request.setProcesses(List.of(dto));
+
+        var result = scheduleService.save(470L, request, false);
+
+        org.junit.jupiter.api.Assertions.assertTrue(result.isSaved());
+        verify(planMapper).insert(argThat(p -> p.getPlanQty() == null));
+    }
+
+    /**
+     * 正式保存排产时计划加工数量仍必须填写
+     */
+    @Test
+    void shouldRejectFormalSaveWhenPlanQtyMissing() {
+        WorkOrder order = new WorkOrder();
+        order.setWorkOrderId(470L);
+        order.setWorkOrderCode("GD202612240001");
+        order.setBatchQty(new BigDecimal("7000"));
+        when(workOrderMapper.selectById(470L)).thenReturn(order);
+
+        ProcessPlanSaveDto dto = new ProcessPlanSaveDto();
+        dto.setProcessTypeId(74L);
+        dto.setStepOrder(1);
+        ScheduleSaveRequest request = new ScheduleSaveRequest();
+        request.setWorkOrderId(470L);
+        request.setProcesses(List.of(dto));
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> scheduleService.save(470L, request, true));
+        verify(planMapper, never()).insert(any());
+    }
+
+    /**
+     * 自动顺排只排计划时间，不把工单计划数量预填到工序计划加工数量
+     */
+    @Test
+    void shouldNotPrefillPlanQtyFromBatchQtyOnAutoPlan() {
+        WorkOrder order = new WorkOrder();
+        order.setWorkOrderId(470L);
+        order.setWorkOrderCode("GD202612240001");
+        order.setPreparationId(1L);
+        order.setBatchQty(new BigDecimal("7000"));
+        order.setPlanStartTime(LocalDateTime.of(2026, 12, 24, 8, 0));
+        when(workOrderMapper.selectById(470L)).thenReturn(order);
+
+        PreparationProcessTemplate template = new PreparationProcessTemplate();
+        template.setTemplateId(10L);
+        template.setPreparationId(1L);
+        template.setProcessTypeId(74L);
+        template.setStepOrder(1);
+        template.setStandardDuration(60);
+        when(templateMapper.selectList(any())).thenReturn(List.of(template));
+        when(planMapper.selectList(any())).thenReturn(List.of());
+        when(planMapper.selectByWorkOrderIdWithDetails(470L)).thenReturn(List.of());
+        when(executionMapper.selectByWorkOrderIdWithDetails(470L)).thenReturn(List.of());
+        when(conflictService.check(any(), any(), any(), any())).thenReturn(List.of());
+        when(conflictService.checkConfigWindow(any(), any(), any())).thenReturn(List.of());
+        doAnswer(invocation -> {
+            WorkOrderProcessPlan inserted = invocation.getArgument(0);
+            inserted.setId(1L);
+            return 1;
+        }).when(planMapper).insert(any());
+
+        var detail = scheduleService.autoPlan(470L);
+
+        verify(planMapper).insert(argThat(p -> p.getPlanQty() == null));
+        org.junit.jupiter.api.Assertions.assertNull(detail.getProcesses().get(0).getPlanQty());
     }
 
     // endregion
