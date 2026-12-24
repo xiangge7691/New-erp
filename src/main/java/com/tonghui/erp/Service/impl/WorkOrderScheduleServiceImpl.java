@@ -582,7 +582,7 @@ public class WorkOrderScheduleServiceImpl implements WorkOrderScheduleService {
             dto.setTemplateId(template.getTemplateId());
             dto.setPlanStartTime(cursor);
             dto.setPlanEndTime(cursor.plusMinutes(template.getStandardDuration()));
-            dto.setPlanQty(order.getBatchQty());
+            // 计划加工数量不由工单计划数量预填，留空由用户在排产页填写
             dto.setRoomId(template.getRoomId());
             dto.setEquipmentId(template.getEquipmentId());
             dto.setUnitId(template.getUnitId());
@@ -667,7 +667,8 @@ public class WorkOrderScheduleServiceImpl implements WorkOrderScheduleService {
             plan.setPlanEndTime(dto.getPlanEndTime());
             plan.setPlanDurationMinutes(dto.getPlanStartTime() != null && dto.getPlanEndTime() != null
                     ? Math.toIntExact(Duration.between(dto.getPlanStartTime(), dto.getPlanEndTime()).toMinutes()) : null);
-            plan.setPlanQty(dto.getPlanQty() != null ? dto.getPlanQty() : order.getBatchQty());
+            // 计划加工数量仅取排产页手工填写值，为空时保持为空，不回退工单计划数量
+            plan.setPlanQty(dto.getPlanQty());
             plan.setRoomId(dto.getRoomId());
             plan.setEquipmentId(dto.getEquipmentId());
             plan.setTeamId(dto.getTeamId());
@@ -683,7 +684,11 @@ public class WorkOrderScheduleServiceImpl implements WorkOrderScheduleService {
                 ProductionTeam team = teamMapper.selectById(dto.getTeamId());
                 plan.setTeamName(team == null ? null : team.getTeamName());
             }
-            if (plan.getPlanQty() == null || plan.getPlanQty().compareTo(BigDecimal.ZERO) <= 0) {
+            if (plan.getPlanQty() != null && plan.getPlanQty().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new IllegalArgumentException("工序 " + plan.getStepOrder() + " 计划数量必须大于 0");
+            }
+            // 草稿保存允许计划加工数量为空（暂存、自动顺排、实际生产自动建计划行），正式保存必须填写
+            if (formal && plan.getPlanQty() == null) {
                 throw new IllegalArgumentException("工序 " + plan.getStepOrder() + " 计划数量必须大于 0");
             }
             plans.add(plan);
