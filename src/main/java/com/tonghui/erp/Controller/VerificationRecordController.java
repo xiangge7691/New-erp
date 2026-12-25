@@ -12,13 +12,13 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 /**
  * 验证记录控制器
  * <p>
- * 提供验证记录的CRUD操作、高级查询及到期提醒等功能
+ * 提供验证记录的CRUD操作与多条件查询等功能
  * 支持六种验证类别：设备确认、厂房验证、工艺验证、清洁验证、设施验证、检验方法验证
+ * 状态取值：计划/完成/取消
  * </p>
  *
  * 接口清单：
@@ -30,9 +30,7 @@ import java.util.List;
  * │ 3  │ /api/verification-record                     │ POST   │ 新增验证记录                 │
  * │ 4  │ /api/verification-record/{id}                │ PUT    │ 修改验证记录                 │
  * │ 5  │ /api/verification-record/{id}                │ DELETE │ 删除验证记录                 │
- * │ 6  │ /api/verification-record/search              │ GET    │ 高级查询验证记录             │
- * │ 7  │ /api/verification-record/warning             │ GET    │ 到期提醒查询                 │
- * │ 8  │ /api/verification-record/{id}/reminder-status│ PUT    │ 更新预警状态                 │
+ * │ 6  │ /api/verification-record/search              │ GET    │ 高级查询验证记录（含状态）   │
  * └────┴──────────────────────────────────────────────┴────────┴──────────────────────────────┘
  */
 @RestController
@@ -140,6 +138,7 @@ public class VerificationRecordController extends BaseCrudController<Verificatio
      *
      * 可选查询条件：
      * - category：验证类别（equipment/building/process/cleaning/facility/method）
+     * - verificationStatus：验证状态（计划/完成/取消）
      * - verificationNo：验证编号（模糊匹配）
      * - verificationName：验证名称（模糊匹配）
      * - relatedObject：关联对象（模糊匹配）
@@ -151,7 +150,7 @@ public class VerificationRecordController extends BaseCrudController<Verificatio
      * - updatedTimeStart/End：更新时间范围
      *
      * 示例请求：
-     * GET /api/verification-record/search?pageIndex=0&pageSize=20&keyword=验证&category=equipment&executeDateStart=2026-01-01T00:00:00&executeDateEnd=2026-12-31T23:59:59
+     * GET /api/verification-record/search?pageIndex=0&pageSize=20&keyword=验证&category=equipment&verificationStatus=计划&executeDateStart=2026-01-01T00:00:00&executeDateEnd=2026-12-31T23:59:59
      *
      * @param verificationRecord 查询条件（自动从query参数映射）
      * @param keyword            关键字（对验证编号、验证名称、关联对象进行模糊匹配，可选）
@@ -199,61 +198,6 @@ public class VerificationRecordController extends BaseCrudController<Verificatio
             return success(pagedResult);
         } catch (Exception ex) {
             return exception(ex, "查询验证记录");
-        }
-    }
-
-    // endregion
-
-    // region 到期提醒
-    // ===================================
-    // 到期提醒
-    // ===================================
-
-    /**
-     * 查询即将到期的验证记录
-     *
-     * 示例请求：
-     * GET /api/verification-record/warning?days=30
-     *
-     * @param days 提前天数，默认30天
-     * @return 到期的验证记录列表
-     */
-// @GetMapping("/warning")
-    public ApiResponse<List<VerificationRecord>> getExpiringVerifications(
-            @RequestParam(value = "days", defaultValue = "30") int days) {
-        try {
-            List<VerificationRecord> expiringList = verificationRecordService.getExpiringVerifications(days);
-            return success(expiringList);
-        } catch (Exception ex) {
-            return exception(ex, "查询到期验证");
-        }
-    }
-
-    /**
-     * 更新验证记录预警状态
-     *
-     * 示例请求：
-     * PUT /api/verification-record/1/reminder-status?status=1
-     *
-     * @param id     验证记录ID（路径参数）
-     * @param status 预警状态（0未处理/1已处理/2不再提醒）
-     * @return 操作结果
-     */
-// @PutMapping("/{id}/reminder-status")
-    public ApiResponse<Void> updateReminderStatus(@PathVariable Long id,
-                                                  @RequestParam Integer status) {
-        try {
-            if (status == null || status < 0 || status > 2) {
-                return error("预警状态值无效，应为0、1或2");
-            }
-            boolean result = verificationRecordService.updateReminderStatus(id, status);
-            if (result) {
-                return success(null, "更新成功");
-            } else {
-                return error("记录不存在");
-            }
-        } catch (Exception ex) {
-            return exception(ex, "更新预警状态");
         }
     }
 
