@@ -108,21 +108,12 @@ public interface VerificationRecordService extends IService<VerificationRecord> 
     // ===================================
 
     /**
-     * 查询即将到期的验证记录
+     * 查询已到期及即将到期的验证计划（仅状态为「计划」，按执行日期判断）
      *
      * @param days 提前天数
-     * @return 到期的验证记录列表
+     * @return 到期验证计划列表
      */
     List<VerificationRecord> getExpiringVerifications(int days);
-
-    /**
-     * 更新预警状态
-     *
-     * @param id     验证记录ID
-     * @param status 预警状态（0未处理/1已处理/2不再提醒）
-     * @return 是否成功
-     */
-    boolean updateReminderStatus(Long id, Integer status);
 
     // endregion
 }

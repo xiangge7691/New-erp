@@ -65,6 +65,12 @@ public class VerificationRecord extends AuditEntity {
     @TableField(value = "related_object")
     private String relatedObject;
 
+    /**
+     * 验证状态（计划/完成/取消）
+     */
+    @TableField(value = "verification_status")
+    private String verificationStatus;
+
     // endregion
 
     // region 日期字段
@@ -77,6 +83,12 @@ public class VerificationRecord extends AuditEntity {
      */
     @TableField(value = "execute_date")
     private Date executeDate;
+
+    /**
+     * 验证周期（月）
+     */
+    @TableField(value = "verify_cycle")
+    private Integer verifyCycle;
 
     /**
      * 执行日期开始（用于范围查询，不映射数据库）
@@ -129,10 +141,10 @@ public class VerificationRecord extends AuditEntity {
     // ===================================
 
     /**
-     * 预警状态（0未处理/1已处理/2不再提醒）
+     * 是否已逾期（状态为计划且执行日期早于今天，计算字段不落库）
      */
-    @TableField(value = "reminder_status")
-    private Integer reminderStatus;
+    @TableField(exist = false)
+    private Boolean overdue;
 
     // endregion
 

@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -150,6 +151,10 @@ public class DashboardController extends BaseController {
     /** 留样记录服务，用于留样到期提醒 */
     @Autowired
     private RetainedSampleService retainedSampleService;
+
+    /** 验证记录服务，用于验证计划执行日期提醒 */
+    @Autowired
+    private VerificationRecordService verificationRecordService;
 
     /** 成品库存预警服务，用于按出库量测算可支撑时间并提醒生产 */
     @Autowired
@@ -850,6 +855,35 @@ public class DashboardController extends BaseController {
                 allTodos.add(todo);
             }
             typeCounts.put("批件过期", (long) expiringApprovals.size());
+
+            // 13. 验证管理提醒：仅提醒验证状态为「计划」的执行日期（下次验证日期不触发首页待办）
+            List<VerificationRecord> dueVerifications = verificationRecordService.list(
+                    new QueryWrapper<VerificationRecord>()
+                            .eq("is_deleted", 0)
+                            .eq("verification_status", "计划")
+                            .isNotNull("execute_date")
+                            .le("execute_date", today.plusDays(expiryCfg.getVerificationDays()))
+                            .orderByAsc("execute_date"));
+            for (VerificationRecord verification : dueVerifications) {
+                TodoItemDto todo = new TodoItemDto();
+                todo.setId(verification.getId());
+                todo.setTodoType("验证管理");
+                LocalDate executeDate = java.time.Instant.ofEpochMilli(verification.getExecuteDate().getTime())
+                        .atZone(ZoneId.systemDefault()).toLocalDate();
+                long days = java.time.temporal.ChronoUnit.DAYS.between(today, executeDate);
+                String name = verification.getVerificationName() != null
+                        ? verification.getVerificationName() : "验证记录" + verification.getId();
+                if (days < 0) {
+                    todo.setContent(name + "验证计划已逾期" + Math.abs(days) + "天");
+                } else {
+                    todo.setContent(name + "验证计划还有" + days + "天执行");
+                }
+                todo.setDueDate(executeDate.toString());
+                todo.setSourceModule("验证管理");
+                todo.setLink("/validation_plan");
+                allTodos.add(todo);
+            }
+            typeCounts.put("验证管理", (long) dueVerifications.size());
 
             typeCounts.put("全部", (long) allTodos.size());
 

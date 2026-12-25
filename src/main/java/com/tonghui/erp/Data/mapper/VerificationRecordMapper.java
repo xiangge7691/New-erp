@@ -17,16 +17,17 @@ import java.util.List;
 public interface VerificationRecordMapper extends BaseMapper<VerificationRecord> {
 
     /**
-     * 查询到期及已过期的验证记录，排除不再提醒的记录
+     * 查询已到期及即将到期的验证计划（仅状态为「计划」，按执行日期判断）
+     * <p>下次验证日期仅作记录展示，不参与首页待办与到期提醒。</p>
      *
-     * @param warningDate 截止日期
-     * @return 到期的验证记录列表
+     * @param warningDate 截止日期（今天 + 提前提醒天数）
+     * @return 到期验证计划列表
      */
     @Select("SELECT * FROM verification_record " +
-            "WHERE next_verify_date <= #{warningDate} " +
+            "WHERE verification_status = '计划' " +
+            "AND execute_date <= #{warningDate} " +
             "AND is_deleted = 0 " +
-            "AND (reminder_status IS NULL OR reminder_status != 2) " +
-            "ORDER BY next_verify_date ASC")
+            "ORDER BY execute_date ASC")
     List<VerificationRecord> selectExpiringVerifications(@Param("warningDate") Date warningDate);
 
     /**

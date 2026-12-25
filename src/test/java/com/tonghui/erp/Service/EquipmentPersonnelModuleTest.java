@@ -478,14 +478,14 @@ public class EquipmentPersonnelModuleTest {
     @Transactional
     public void testVerificationRecordCrud() {
         VerificationRecord record = new VerificationRecord();
-        record.setCategory("设备验证");
+        record.setCategory("equipment");
         record.setVerificationNo("TSTVER" + System.currentTimeMillis());
         record.setVerificationName("灭菌柜验证");
         record.setRelatedObject("灭菌柜");
         record.setExecuteDate(new Date());
+        record.setVerificationStatus("计划");
         record.setExecutor("验证员A");
         record.setAuditor("审核员B");
-        record.setNextVerifyDate(new Date());
         assertTrue(verificationRecordService.addVerificationRecord(record), "新增验证记录应成功");
         Long recordId = record.getId();
 
