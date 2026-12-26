@@ -882,6 +882,16 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
                         .eq(WorkOrderProcessPlan::getWorkOrderId, workOrderId));
         boolean hasPlans = !existingPlans.isEmpty();
 
+        // 排产计划表存在 (work_order_id, step_order) 唯一索引：重排工序顺序或新增工序时，
+        // 直接更新/插入会与尚未挪走的旧序号冲突。先把现有计划行整体挪到临时负数序号（-id 唯一，
+        // 事务提交前对外不可见），循环内再统一写回最终正数序号，删除的行随事务删除
+        if (hasPlans) {
+            planMapper.update(null, new LambdaUpdateWrapper<WorkOrderProcessPlan>()
+                    .eq(WorkOrderProcessPlan::getWorkOrderId, workOrderId)
+                    .isNotNull(WorkOrderProcessPlan::getProcessTypeId)
+                    .setSql("step_order = -id"));
+        }
+
         // 排产计划已填写数据（已排产/批次/参与人）的判定集合：已填写的排产资源不被模板覆盖
         Set<Long> batchPlanIds = new HashSet<>();
         Set<Long> participantPlanIds = new HashSet<>();
@@ -969,7 +979,7 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
                     stepChanged = true;
                 }
                 boolean populated = isPlanPopulated(plan, batchPlanIds, participantPlanIds);
-                if (updatePlanFromTemplate(plan, template, newStep, roomId, equipmentId, populated)) {
+                if (updatePlanFromTemplate(plan, template, newStep, roomId, equipmentId, populated, true)) {
                     processChanged = true;
                 }
             } else if (hasPlans) {
@@ -1049,13 +1059,12 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
                     if (oldStep == null) {
                         oldStep = plan.getStepOrder();
                     }
-                    if (!Objects.equals(plan.getStepOrder(), extraStep)) {
-                        planMapper.update(null, new LambdaUpdateWrapper<WorkOrderProcessPlan>()
-                                .eq(WorkOrderProcessPlan::getId, plan.getId())
-                                .set(WorkOrderProcessPlan::getStepOrder, extraStep)
-                                .set(WorkOrderProcessPlan::getUpdatedBy, EntityUtils.getCurrentUserId())
-                                .set(WorkOrderProcessPlan::getUpdatedTime, LocalDateTime.now()));
-                    }
+                    // 计划行已预先挪到临时负数序号，无论顺序是否变化都要写回最终序号
+                    planMapper.update(null, new LambdaUpdateWrapper<WorkOrderProcessPlan>()
+                            .eq(WorkOrderProcessPlan::getId, plan.getId())
+                            .set(WorkOrderProcessPlan::getStepOrder, extraStep)
+                            .set(WorkOrderProcessPlan::getUpdatedBy, EntityUtils.getCurrentUserId())
+                            .set(WorkOrderProcessPlan::getUpdatedTime, LocalDateTime.now()));
                 }
                 if (oldStep != null && !Objects.equals(oldStep, extraStep)) {
                     changedSteps.put(processTypeId, extraStep);
@@ -1214,10 +1223,13 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
      * <p>同步模板ID、工序顺序、中间品请检门禁快照；未填写排产数据的计划行同步房间/设备/计量单位，
      * 已排产的计划行保留原排产资源（时间、数量、班组、批次、参与人、房间、设备）。</p>
      *
+     * @param populated      是否已填写排产数据
+     * @param forceStepOrder 是否强制写回工序顺序（计划行预先挪到临时负数序号后必须写回）
      * @return 是否有字段发生变化
      */
     private boolean updatePlanFromTemplate(WorkOrderProcessPlan plan, PreparationProcessTemplate template,
-                                           int newStep, Integer roomId, Integer equipmentId, boolean populated) {
+                                           int newStep, Integer roomId, Integer equipmentId,
+                                           boolean populated, boolean forceStepOrder) {
         LambdaUpdateWrapper<WorkOrderProcessPlan> update = new LambdaUpdateWrapper<>();
         update.eq(WorkOrderProcessPlan::getId, plan.getId());
         boolean changed = false;
@@ -1225,9 +1237,13 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
             update.set(WorkOrderProcessPlan::getTemplateId, template.getTemplateId());
             changed = true;
         }
-        if (!Objects.equals(plan.getStepOrder(), newStep)) {
-            update.set(WorkOrderProcessPlan::getStepOrder, newStep);
+        boolean stepDiff = !Objects.equals(plan.getStepOrder(), newStep);
+        if (stepDiff) {
             changed = true;
+        }
+        // 计划行预先挪到临时负数序号后，即使顺序未变也必须写回最终正数序号
+        if (stepDiff || forceStepOrder) {
+            update.set(WorkOrderProcessPlan::getStepOrder, newStep);
         }
         int gateRequired = Integer.valueOf(1).equals(template.getRequireIntermediateInspection()) ? 1 : 0;
         if (!Objects.equals(plan.getRequireIntermediateInspection(), gateRequired)) {
@@ -1252,7 +1268,7 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
                 changed = true;
             }
         }
-        if (changed) {
+        if (changed || forceStepOrder) {
             update.set(WorkOrderProcessPlan::getUpdatedBy, EntityUtils.getCurrentUserId())
                     .set(WorkOrderProcessPlan::getUpdatedTime, LocalDateTime.now());
             planMapper.update(null, update);
@@ -1411,12 +1427,19 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
     }
 
     /**
-     * 取出某工序类型下的第一条计划行
+     * 取出某工序类型下的第一条计划行（同类型存在多条时保留其余，交由后续移除工序处理）
      */
     private WorkOrderProcessPlan pollFirstPlan(
             Map<Long, List<WorkOrderProcessPlan>> planByProcess, Long processTypeId) {
-        List<WorkOrderProcessPlan> all = planByProcess.remove(processTypeId);
-        return all == null || all.isEmpty() ? null : all.remove(0);
+        List<WorkOrderProcessPlan> all = planByProcess.get(processTypeId);
+        if (all == null || all.isEmpty()) {
+            return null;
+        }
+        WorkOrderProcessPlan plan = all.remove(0);
+        if (all.isEmpty()) {
+            planByProcess.remove(processTypeId);
+        }
+        return plan;
     }
 
     /**
