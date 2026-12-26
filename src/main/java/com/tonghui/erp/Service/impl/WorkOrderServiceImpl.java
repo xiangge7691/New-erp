@@ -6,7 +6,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.tonghui.erp.Common.Dto.PageRequestDto;
 import com.tonghui.erp.Common.Dto.PagedResult;
+import com.tonghui.erp.Common.Dto.Production.ProcessTemplateRefreshResultDto;
 import com.tonghui.erp.Common.Dto.Production.ProductionDurationSummaryDto;
+import com.tonghui.erp.Common.utils.EntityUtils;
 import com.tonghui.erp.Common.utils.PreparationTemplateValidator;
 import com.tonghui.erp.Common.utils.ProductionDurationUtils;
 import com.tonghui.erp.Common.utils.WorkOrderStatusPolicy;
@@ -14,12 +16,16 @@ import com.tonghui.erp.Data.Entity.Equipment;
 import com.tonghui.erp.Data.Entity.Preparation;
 import com.tonghui.erp.Data.Entity.PreparationProcessTemplate;
 import com.tonghui.erp.Data.Entity.ProductionPlan;
+import com.tonghui.erp.Data.Entity.Role;
+import com.tonghui.erp.Data.Entity.UserRole;
 import com.tonghui.erp.Data.Entity.WorkOrder;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessExecution;
 import com.tonghui.erp.Data.mapper.WorkOrderMapper;
 import com.tonghui.erp.Service.PreparationProcessTemplateService;
 import com.tonghui.erp.Service.PreparationService;
 import com.tonghui.erp.Service.ProductionPlanService;
+import com.tonghui.erp.Service.RoleService;
+import com.tonghui.erp.Service.UserRoleService;
 import com.tonghui.erp.Service.WorkOrderProcessExecutionService;
 import com.tonghui.erp.Service.WorkOrderService;
 import org.slf4j.Logger;
@@ -36,6 +42,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -83,6 +90,14 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
     /** 生产计划服务，用于工单变更后联动刷新关联计划的状态 */
     @Autowired
     private ProductionPlanService productionPlanService;
+
+    /** 用户角色服务，用于刷新工序模板的管理员权限校验 */
+    @Autowired
+    private UserRoleService userRoleService;
+
+    /** 角色服务，用于刷新工序模板的管理员权限校验 */
+    @Autowired
+    private RoleService roleService;
 
     // endregion
 
@@ -1010,6 +1025,81 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
 
         return updated;
     }
-    
+
+    // endregion
+
+    // region 刷新工序模板
+    // ===================================
+    // 刷新工序模板
+    // ===================================
+
+    /**
+     * 按制剂最新工序模板刷新工单工序（仅管理员）
+     * <p>
+     * 权限：当前登录用户须拥有管理员角色（启用角色名为 root 或包含"管理员"）。
+     * 状态：已作废、已归档工单不可刷新；其余状态允许刷新并继承已填数据。
+     * 具体同步规则见 {@link WorkOrderProcessExecutionService#refreshFromTemplate}。
+     * </p>
+     *
+     * @param workOrderId 工单ID
+     * @return 刷新结果摘要
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ProcessTemplateRefreshResultDto refreshProcessTemplate(Long workOrderId) {
+        // 1. 管理员权限校验
+        assertAdminRole();
+        // 2. 工单校验
+        if (workOrderId == null) {
+            throw new IllegalArgumentException("工单ID不能为空");
+        }
+        WorkOrder order = this.getById(workOrderId);
+        if (order == null) {
+            throw new IllegalArgumentException("工单不存在");
+        }
+        String status = order.getCurrentStatus();
+        if (WorkOrderStatusPolicy.ARCHIVED.equals(status) || WorkOrderStatusPolicy.VOIDED.equals(status)
+                || "已作废".equals(status)) {
+            throw new IllegalArgumentException("工单已" + status + "，不能刷新工序模板");
+        }
+        // 3. 委托工序执行服务按最新模板同步（继承已填数据）
+        return workOrderProcessExecutionService.refreshFromTemplate(order);
+    }
+
+    /**
+     * 校验当前登录用户是否为管理员
+     * <p>管理员口径：启用状态的角色名等于 root（忽略大小写）或包含"管理员"
+     * （如 系统管理员、超级管理员）</p>
+     *
+     * @throws IllegalArgumentException 非管理员时抛出
+     */
+    private void assertAdminRole() {
+        Long userId = EntityUtils.getCurrentUserId();
+        if (userId == null) {
+            throw new IllegalArgumentException("仅管理员可执行此操作");
+        }
+        List<UserRole> userRoles = userRoleService.list(
+                new QueryWrapper<UserRole>().eq("user_id", userId));
+        List<Long> roleIds = userRoles.stream()
+                .map(UserRole::getRoleId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+        if (roleIds.isEmpty()) {
+            throw new IllegalArgumentException("仅管理员可执行此操作");
+        }
+        List<Role> roles = roleService.list(new QueryWrapper<Role>()
+                .in("role_id", roleIds)
+                .eq("role_status", 1));
+        boolean admin = roles.stream()
+                .map(Role::getRoleName)
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .anyMatch(name -> "root".equalsIgnoreCase(name) || name.contains("管理员"));
+        if (!admin) {
+            throw new IllegalArgumentException("仅管理员可刷新工序模板");
+        }
+    }
+
     // endregion
 }

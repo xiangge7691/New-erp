@@ -38,6 +38,9 @@ public class PdaLabelDto {
     /** 批号 */
     private String batchNumber;
 
+    /** 包装规格 */
+    private String packageSpec;
+
     /** 数量 */
     private BigDecimal quantity;
 

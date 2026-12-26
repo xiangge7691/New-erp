@@ -7,6 +7,7 @@ import com.tonghui.erp.Common.annotation.OperationLog;
 import com.tonghui.erp.Common.Dto.PageRequestDto;
 import com.tonghui.erp.Common.Dto.PagedResult;
 import com.tonghui.erp.Common.Dto.PagedResultWithSummary;
+import com.tonghui.erp.Common.Dto.Production.ProcessTemplateRefreshResultDto;
 import com.tonghui.erp.Data.Entity.WorkOrder;
 import com.tonghui.erp.Service.WorkOrderService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.*;
  * │ 8  │ /api/work-orders/by-out-type       │ GET    │ 按出库类型筛选工单           │
  * │ 9  │ /api/work-orders/{id}/void         │ PUT    │ 作废工单                     │
  * │ 10 │ /api/work-orders/{id}/archive      │ PUT    │ 归档工单                     │
+ * │ 11 │ /api/work-orders/{id}/refresh-process-template │ POST │ 按最新模板刷新工序（管理员）│
  * └────┴────────────────────────────────────┴────────┴──────────────────────────────┘
  */
 @RestController
@@ -338,6 +340,39 @@ public class WorkOrderController extends BaseCrudController<WorkOrder, WorkOrder
     }
 
     // endregion
+
+    // region 刷新工序模板
+    // ===================================
+    // 刷新工序模板
+    // ===================================
+
+    /**
+     * 按制剂最新工序模板刷新生产任务工序（仅管理员）
+     * <p>
+     * 以制剂最新工序模板为准同步工单工序，继承已填写的实际执行数据（时间、操作人、数量、参与人、
+     * PDA 提交、锁定/完工等）与排产数据（计划时间、数量、班组、批次、参与人、已排产资源）；
+     * 模板新增工序补建执行行/排产行；模板移除且无已填数据的工序删除，有数据的保留并顺延至末尾；
+     * 工序顺序变化时同步该工单请检单与检验任务的工序顺序。
+     * </p>
+     * <p>仅启用角色名为 root 或包含"管理员"的用户可调用；已作废、已归档工单不可刷新。</p>
+     *
+     * 示例请求：
+     * POST /api/work-orders/12/refresh-process-template
+     *
+     * @param id 工单ID（路径参数）
+     * @return ApiResponse&lt;ProcessTemplateRefreshResultDto&gt; 刷新结果摘要（新增/更新/删除/保留工序及提示）
+     */
+    @OperationLog(module = "工单管理", type = OperationType.UPDATE, desc = "按模板刷新生产任务工序",
+            businessType = "WORK_ORDER", businessId = "#id")
+    @PostMapping("/{id}/refresh-process-template")
+    public ApiResponse<ProcessTemplateRefreshResultDto> refreshProcessTemplate(@PathVariable Long id) {
+        try {
+            return success(workOrderService.refreshProcessTemplate(id), "工序模板刷新成功");
+        } catch (Exception ex) {
+            return exception(ex, "刷新工序模板");
+        }
+    }
+
     // endregion
 
     // region 操作日志标注

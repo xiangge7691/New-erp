@@ -186,6 +186,16 @@ public class PreparationProcessTemplateController extends BaseController {
     public ApiResponse<PreparationProcessTemplate> create(@RequestBody PreparationProcessTemplate template) {
         // 校验配置室/设备关联：设备必填，未传房间时由设备所在房间自动带出
         preparationTemplateValidator.validateAndNormalize(template);
+        // 工序顺序：未传（或非正数）时自动追加到当前末尾（MAX+1）
+        if (template.getStepOrder() == null || template.getStepOrder() <= 0) {
+            int maxStep = template.getPreparationId() == null ? 0
+                    : templateService.findByPreparationId(template.getPreparationId()).stream()
+                    .map(PreparationProcessTemplate::getStepOrder)
+                    .filter(java.util.Objects::nonNull)
+                    .mapToInt(Integer::intValue)
+                    .max().orElse(0);
+            template.setStepOrder(maxStep + 1);
+        }
         template.setIsDeleted(0);
         template.setVersion(0);
         templateService.save(template);
@@ -215,6 +225,10 @@ public class PreparationProcessTemplateController extends BaseController {
         PreparationProcessTemplate existing = templateService.getById(id);
         if (existing == null) {
             return error("工序模版不存在");
+        }
+        // 工序顺序：如传入必须为正整数
+        if (template.getStepOrder() != null && template.getStepOrder() <= 0) {
+            return error("工序顺序必须为正整数");
         }
         // 局部更新兼容：未提交关联字段时沿用原值，避免部分字段更新误清空关联
         if (template.getEquipmentId() == null && !StringUtils.hasText(template.getEquipmentDesc())) {

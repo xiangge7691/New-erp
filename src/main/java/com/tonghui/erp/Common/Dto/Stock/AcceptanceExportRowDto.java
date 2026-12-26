@@ -128,6 +128,11 @@ public class AcceptanceExportRowDto {
     private String batchNumber;
 
     /**
+     * 包装规格（acceptance_detail.package_spec）
+     */
+    private String packageSpec;
+
+    /**
      * 有效期至（acceptance_detail.expiry_date）
      */
     private LocalDate expiryDate;

@@ -143,6 +143,10 @@ public final class StockInDetailMergeUtils {
         if (!hasText(target.getRemark()) && hasText(source.getRemark())) {
             target.setRemark(source.getRemark());
         }
+        // 包装规格用于入库标签打印：目标缺失时用被合并行补齐，已有值保留
+        if (!hasText(target.getPackageSpec()) && hasText(source.getPackageSpec())) {
+            target.setPackageSpec(source.getPackageSpec());
+        }
     }
 
     // endregion

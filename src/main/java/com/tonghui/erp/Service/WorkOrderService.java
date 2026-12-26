@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.tonghui.erp.Common.Dto.PageRequestDto;
 import com.tonghui.erp.Common.Dto.PagedResult;
+import com.tonghui.erp.Common.Dto.Production.ProcessTemplateRefreshResultDto;
 import com.tonghui.erp.Common.Dto.Production.ProductionDurationSummaryDto;
 import com.tonghui.erp.Data.Entity.WorkOrder;
 
@@ -173,4 +174,16 @@ public interface WorkOrderService extends IService<WorkOrder> {
      * @return 是否归档成功
      */
     boolean archiveWorkOrder(Long workOrderId);
+
+    /**
+     * 按制剂最新工序模板刷新工单工序（仅管理员）
+     * <p>
+     * 仅未作废、未归档的工单可刷新；已填写的实际执行数据、排产数据、附件、绩效等均保留，
+     * 详见 {@link com.tonghui.erp.Service.WorkOrderProcessExecutionService#refreshFromTemplate}
+     * </p>
+     *
+     * @param workOrderId 工单ID
+     * @return 刷新结果摘要
+     */
+    ProcessTemplateRefreshResultDto refreshProcessTemplate(Long workOrderId);
 }

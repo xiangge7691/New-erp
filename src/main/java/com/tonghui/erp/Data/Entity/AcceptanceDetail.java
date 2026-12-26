@@ -134,6 +134,12 @@ public class AcceptanceDetail {
     private String batchNumber;
 
     /**
+     * 包装规格（如 25kg/袋、1kg/瓶；PDA 入库标签必须打印）
+     */
+    @TableField(value = "package_spec")
+    private String packageSpec;
+
+    /**
      * 有效期至
      */
     @TableField(value = "expiry_date")

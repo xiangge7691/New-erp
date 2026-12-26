@@ -1,6 +1,8 @@
 package com.tonghui.erp.Service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.tonghui.erp.Common.Dto.Production.ProcessTemplateRefreshResultDto;
+import com.tonghui.erp.Data.Entity.WorkOrder;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessExecution;
 
 import java.time.LocalDate;
@@ -87,4 +89,20 @@ public interface WorkOrderProcessExecutionService extends IService<WorkOrderProc
      * @param execution 执行记录（需包含工单、工序类型与工序顺序）
      */
     void fillPlanReference(WorkOrderProcessExecution execution);
+
+    /**
+     * 按制剂最新工序模板刷新工单工序（继承已填数据）
+     * <p>
+     * 以最新制剂工序模板为准，按工序类型匹配既有执行记录与排产计划行：
+     * 已填写的实际执行数据（时间、操作人、数量、参与人、PDA 提交、锁定/完工等）与
+     * 排产数据（计划时间、数量、班组、批次、参与人）全部保留；未开工行同步模板字段；
+     * 模板新增工序补建执行行（若工单已有排产计划行则同时补建未排产计划行）；
+     * 模板移除且无任何已填数据的工序删除，存在已填/执行数据的工序保留并顺延到最后；
+     * 工序顺序变化时同步该工单请检单/检验任务的 step_order，避免中间品门禁匹配失效。
+     * </p>
+     *
+     * @param order 工单（需已从数据库加载，包含 workOrderId、preparationId）
+     * @return 刷新结果摘要
+     */
+    ProcessTemplateRefreshResultDto refreshFromTemplate(WorkOrder order);
 }

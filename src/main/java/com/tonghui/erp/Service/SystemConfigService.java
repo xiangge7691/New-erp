@@ -58,6 +58,11 @@ public interface SystemConfigService extends IService<SystemConfig> {
     /** 成品近效期天数（有效期在该天数内的批次视为近效期） */
     String KEY_FINISHED_STOCK_NEAR_EXPIRY_DAYS = "dashboard.finishedStock.nearExpiryDays";
 
+    /** 是否必须 PDA 扫码入库（true 时禁止网页端直接入库，必须走 PDA 扫码确认） */
+    String KEY_PDA_SCAN_REQUIRED_INBOUND = "stock.pda.required.inbound";
+    /** 是否必须 PDA 扫码出库（true 时禁止网页端直接出库/确认出库，必须走 PDA 扫码确认） */
+    String KEY_PDA_SCAN_REQUIRED_OUTBOUND = "stock.pda.required.outbound";
+
     /** 默认提醒天数 */
     int DEFAULT_EXPIRY_DAYS = 30;
     /** 成品月均出库统计默认月数 */
@@ -175,6 +180,22 @@ public interface SystemConfigService extends IService<SystemConfig> {
      * @return 各分类提醒天数
      */
     DashboardExpiryConfigDto getDashboardExpiryConfig();
+
+    /**
+     * 是否开启"必须 PDA 扫码入库"
+     * <p>读取配置键 stock.pda.required.inbound，缺省按关闭处理</p>
+     *
+     * @return true 表示必须通过 PDA 扫码入库
+     */
+    boolean isPdaScanRequiredInbound();
+
+    /**
+     * 是否开启"必须 PDA 扫码出库"
+     * <p>读取配置键 stock.pda.required.outbound，缺省按关闭处理</p>
+     *
+     * @return true 表示必须通过 PDA 扫码出库
+     */
+    boolean isPdaScanRequiredOutbound();
 
     // endregion
 }

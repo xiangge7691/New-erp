@@ -31,6 +31,7 @@ import com.tonghui.erp.Data.mapper.StockOutDetailMapper;
 import com.tonghui.erp.Service.StockOutService;
 import com.tonghui.erp.Service.StockService;
 import com.tonghui.erp.Service.ProductionPlanService;
+import com.tonghui.erp.Service.SystemConfigService;
 
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -106,6 +107,10 @@ public class StockOutServiceImpl extends ServiceImpl<StockOutMapper, StockOut> i
     @Autowired
     private com.tonghui.erp.Data.mapper.UserMapper userMapper;
 
+    /** 系统配置服务，读取"必须PDA扫码出库"开关 */
+    @Autowired
+    private SystemConfigService systemConfigService;
+
     /**
      * 构造函数注入依赖
      *
@@ -164,6 +169,10 @@ public class StockOutServiceImpl extends ServiceImpl<StockOutMapper, StockOut> i
     @Override
     @Transactional
     public void addStockOut(StockOut stockOut, List<StockOutDetail> details) {
+        // 开启"必须PDA扫码出库"时，禁止网页端直接出库（PDA 扫码确认走 confirmStockOut，不经过本入口）
+        if (systemConfigService != null && systemConfigService.isPdaScanRequiredOutbound()) {
+            throw new RuntimeException("当前已开启必须PDA扫码出库，请在PDA端逐条扫码并签名确认出库");
+        }
         // 校验明细不能为空（添加即出库，无明细无法联动库存）
         if (details == null || details.isEmpty()) {
             throw new RuntimeException("出库单没有明细，无法出库");
@@ -573,6 +582,12 @@ public class StockOutServiceImpl extends ServiceImpl<StockOutMapper, StockOut> i
         StockOut dbStockOut = baseMapper.selectById(stockOut.getOutId());
         if (dbStockOut == null) {
             throw new RuntimeException("出库单不存在或未被更新");
+        }
+        // 开启"必须PDA扫码出库"时，禁止网页端把出库单状态直接改为"已出库"（须走PDA扫码确认）
+        if (systemConfigService != null && systemConfigService.isPdaScanRequiredOutbound()
+                && "已出库".equals(stockOut.getOutStatus())
+                && !"已出库".equals(dbStockOut.getOutStatus())) {
+            throw new RuntimeException("当前已开启必须PDA扫码出库，请在PDA端逐条扫码并签名确认出库");
         }
 
         // 构建 UpdateWrapper，只更新非 null 字段

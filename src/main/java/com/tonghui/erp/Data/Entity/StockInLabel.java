@@ -99,6 +99,10 @@ public class StockInLabel extends AuditEntity {
     @TableField(exist = false)
     private String batchNumber;
 
+    /** 包装规格（入库明细带入，标签打印用） */
+    @TableField(exist = false)
+    private String packageSpec;
+
     /** 数量 */
     @TableField(exist = false)
     private BigDecimal quantity;

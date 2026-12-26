@@ -193,6 +193,40 @@ public class SystemConfigServiceImpl extends ServiceImpl<SystemConfigMapper, Sys
     // 更新操作
     // ===================================
 
+    /**
+     * 是否开启"必须 PDA 扫码入库"
+     *
+     * @return true 表示必须通过 PDA 扫码入库；配置缺失按关闭处理
+     */
+    @Override
+    public boolean isPdaScanRequiredInbound() {
+        return isTruthy(getString(KEY_PDA_SCAN_REQUIRED_INBOUND, "false"));
+    }
+
+    /**
+     * 是否开启"必须 PDA 扫码出库"
+     *
+     * @return true 表示必须通过 PDA 扫码出库；配置缺失按关闭处理
+     */
+    @Override
+    public boolean isPdaScanRequiredOutbound() {
+        return isTruthy(getString(KEY_PDA_SCAN_REQUIRED_OUTBOUND, "false"));
+    }
+
+    /**
+     * 解析布尔配置值（true/1/是 均视为开启）
+     *
+     * @param value 配置值
+     * @return 是否为开启
+     */
+    private boolean isTruthy(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String v = value.trim();
+        return "true".equalsIgnoreCase(v) || "1".equals(v) || "是".equals(v);
+    }
+
     @Override
     @Transactional
     public void updateValue(String key, String value) {

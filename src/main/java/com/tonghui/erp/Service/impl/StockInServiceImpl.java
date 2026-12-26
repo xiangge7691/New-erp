@@ -26,6 +26,7 @@ import com.tonghui.erp.Data.mapper.UserMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderMapper;
 import com.tonghui.erp.Service.StockInService;
 import com.tonghui.erp.Service.StockService;
+import com.tonghui.erp.Service.SystemConfigService;
 import com.tonghui.erp.Service.WorkOrderService;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -96,6 +97,10 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
     /** 成品计量单位解析工具，取包装工序配置的计量单位 */
     private final FinishedGoodsUnitResolver finishedGoodsUnitResolver;
 
+    /** 系统配置服务，读取"必须PDA扫码入库"开关（使用字段注入，保持构造函数签名兼容既有测试） */
+    @Autowired
+    private SystemConfigService systemConfigService;
+
     /**
      * 构造函数注入依赖
      *
@@ -160,6 +165,22 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
     @Override
     @Transactional
     public void addStockIn(StockIn stockIn, List<StockInDetail> details) {
+        // 开启"必须PDA扫码入库"时，禁止网页端直接入库（PDA 扫码确认走 confirmStockIn，不经过本入口）
+        if (systemConfigService != null && systemConfigService.isPdaScanRequiredInbound()) {
+            throw new RuntimeException("当前已开启必须PDA扫码入库，请在PDA端打印标签、逐条扫码并签名确认入库");
+        }
+        doAddStockIn(stockIn, details);
+    }
+
+    /**
+     * 直接入库核心逻辑（保存主表/明细并立即联动库存）
+     * <p>不校验"必须PDA扫码入库"开关：调用方分为外部直接入库与系统自动成品入库，
+     * 其中审核放行自动成品入库按约定不受开关限制，因此由内部直接调用</p>
+     *
+     * @param stockIn 入库单主表实体
+     * @param details 入库单明细列表，不可为空
+     */
+    private void doAddStockIn(StockIn stockIn, List<StockInDetail> details) {
         // 校验明细不能为空（添加即入库，无明细无法联动库存）
         if (details == null || details.isEmpty()) {
             throw new RuntimeException("入库单没有明细，无法入库");
@@ -308,7 +329,8 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
         detail.setStockStatus("合格");
 
         // 直接入库：生成已入库单、联动库存批次与流水，并回填工单入库时间
-        addStockIn(stockIn, List.of(detail));
+        // 审核放行自动成品入库按约定不走PDA扫码，直接调用核心逻辑绕过开关校验
+        doAddStockIn(stockIn, List.of(detail));
         return stockIn;
     }
 
@@ -387,6 +409,14 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
     @Override
     @Transactional
     public void partialUpdateStockIn(StockIn stockIn) {
+        // 开启"必须PDA扫码入库"时，禁止通过网页端把入库单状态直接改为"已入库"（须走PDA扫码确认）
+        if (systemConfigService != null && systemConfigService.isPdaScanRequiredInbound()
+                && "已入库".equals(stockIn.getInStatus())) {
+            StockIn dbStockIn = baseMapper.selectById(stockIn.getInId());
+            if (dbStockIn != null && !"已入库".equals(dbStockIn.getInStatus())) {
+                throw new RuntimeException("当前已开启必须PDA扫码入库，不能直接将入库单状态改为已入库");
+            }
+        }
         // 构建 UpdateWrapper，只更新非 null 字段
         UpdateWrapper<StockIn> updateWrapper = new UpdateWrapper<>();
         updateWrapper.eq("in_id", stockIn.getInId());

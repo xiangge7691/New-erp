@@ -8,20 +8,33 @@ import com.tonghui.erp.Common.Constants.BizFileType;
 import com.tonghui.erp.Common.Constants.PlanBatchStatus;
 import com.tonghui.erp.Common.Constants.ProcessExecutionStatus;
 import com.tonghui.erp.Common.Dto.Production.InspectionGateDto;
+import com.tonghui.erp.Common.Dto.Production.ProcessTemplateRefreshResultDto;
+import com.tonghui.erp.Common.Dto.BusinessFile.BusinessFileDto;
+import com.tonghui.erp.Common.utils.EntityUtils;
 import com.tonghui.erp.Common.utils.EquipmentUsageConflictValidator;
 import com.tonghui.erp.Common.utils.ExecutionRecordMatcher;
+import com.tonghui.erp.Common.utils.PreparationTemplateValidator;
 import com.tonghui.erp.Common.utils.WorkOrderExecutionTimeValidator;
+import com.tonghui.erp.Data.Entity.Equipment;
+import com.tonghui.erp.Data.Entity.InspectionRequest;
+import com.tonghui.erp.Data.Entity.InspectionTask;
 import com.tonghui.erp.Data.Entity.PerformanceRecord;
 import com.tonghui.erp.Data.Entity.PreparationProcessTemplate;
+import com.tonghui.erp.Data.Entity.ProcessType;
 import com.tonghui.erp.Data.Entity.WorkOrder;
+import com.tonghui.erp.Data.Entity.WorkOrderProcessCheck;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessExecution;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessExecutionParticipant;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessPlan;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessPlanBatch;
 import com.tonghui.erp.Data.Entity.WorkOrderProcessPlanParticipant;
+import com.tonghui.erp.Data.mapper.InspectionRequestMapper;
+import com.tonghui.erp.Data.mapper.InspectionTaskMapper;
 import com.tonghui.erp.Data.mapper.PerformanceRecordMapper;
 import com.tonghui.erp.Data.mapper.PreparationProcessTemplateMapper;
+import com.tonghui.erp.Data.mapper.ProcessTypeMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderMapper;
+import com.tonghui.erp.Data.mapper.WorkOrderProcessCheckMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessExecutionMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessExecutionParticipantMapper;
 import com.tonghui.erp.Data.mapper.WorkOrderProcessPlanBatchMapper;
@@ -43,8 +56,11 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -110,6 +126,26 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
     /** 工序中间品请检门禁服务 */
     @Autowired
     private ProcessInspectionGateService gateService;
+
+    /** 工序类型 Mapper（刷新模板时解析工序名称） */
+    @Autowired
+    private ProcessTypeMapper processTypeMapper;
+
+    /** 工单工序符合性检查 Mapper（判断工序是否存在检查数据） */
+    @Autowired
+    private WorkOrderProcessCheckMapper processCheckMapper;
+
+    /** 请检单 Mapper（刷新模板时同步工序顺序，避免门禁匹配失效） */
+    @Autowired
+    private InspectionRequestMapper inspectionRequestMapper;
+
+    /** 检验任务 Mapper（刷新模板时同步工序顺序，避免门禁匹配失效） */
+    @Autowired
+    private InspectionTaskMapper inspectionTaskMapper;
+
+    /** 配置室/设备关联校验器（解析模板设备所在房间） */
+    @Autowired
+    private PreparationTemplateValidator preparationTemplateValidator;
 
     // endregion
 
@@ -786,6 +822,685 @@ public class WorkOrderProcessExecutionServiceImpl extends ServiceImpl<WorkOrderP
      */
     private String planProcessKey(Long workOrderId, Long processTypeId, Integer stepOrder) {
         return workOrderId + "#" + processTypeId + "#" + stepOrder;
+    }
+
+    // endregion
+
+    // region 刷新模板
+    // ===================================
+    // 刷新模板
+    // ===================================
+
+    /**
+     * 按制剂最新工序模板刷新工单工序（继承已填数据）
+     * <p>
+     * 匹配规则：按工序类型（processTypeId）匹配既有执行记录与排产计划行（同工序多批次的多条执行行一并继承）。
+     * 同步规则：
+     * <ul>
+     *   <li>已填数据保留：实际执行（起止时间、操作人、数量、参与人、PDA 提交、手填时间、锁定/完工/绩效/附件）、
+     *       排产数据（计划时间、数量、班组、批次、排产参与人）均不改动；</li>
+     *   <li>未开工行同步模板字段：工序顺序、配置室、使用设备、计量单位、关键工艺参数，
+     *       加工数量仅空值补齐，备注已填保留；已开工/已完工行的配置室、设备、关键工艺参数保持原记录；</li>
+     *   <li>排产计划行同步模板ID、工序顺序、门禁快照；未填写排产数据的计划行同步房间/设备/单位，
+     *       已排产保留原排产资源；</li>
+     *   <li>模板新增工序：新增待执行执行行（工单已有排产计划行时同时补建未排产草稿计划行）；</li>
+     *   <li>模板移除工序：无任何已填/执行/排产数据的删除；存在数据的保留并顺延到模板工序之后；</li>
+     *   <li>工序顺序变化时同步该工单请检单与检验任务的 step_order，避免中间品门禁匹配失效。</li>
+     * </ul>
+     * </p>
+     *
+     * @param order 工单（需已从数据库加载，包含 workOrderId、preparationId）
+     * @return 刷新结果摘要
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public ProcessTemplateRefreshResultDto refreshFromTemplate(WorkOrder order) {
+        if (order == null || order.getWorkOrderId() == null) {
+            throw new IllegalArgumentException("工单不存在");
+        }
+        Long workOrderId = order.getWorkOrderId();
+        Long preparationId = order.getPreparationId();
+        if (preparationId == null) {
+            throw new IllegalArgumentException("工单未关联制剂，无法刷新工序模板");
+        }
+
+        // 1. 加载制剂最新工序模板（按工序顺序升序）
+        List<PreparationProcessTemplate> templates = templateMapper.selectList(
+                new LambdaQueryWrapper<PreparationProcessTemplate>()
+                        .eq(PreparationProcessTemplate::getPreparationId, preparationId)
+                        .orderByAsc(PreparationProcessTemplate::getStepOrder)
+                        .orderByAsc(PreparationProcessTemplate::getTemplateId));
+        if (templates.isEmpty()) {
+            throw new IllegalArgumentException("该制剂未配置工序模板，无法刷新");
+        }
+
+        // 2. 加载工单现有执行记录与排产计划行
+        List<WorkOrderProcessExecution> existingExecutions = this.baseMapper.selectList(
+                new QueryWrapper<WorkOrderProcessExecution>().eq("work_order_id", workOrderId));
+        List<WorkOrderProcessPlan> existingPlans = planMapper.selectList(
+                new LambdaQueryWrapper<WorkOrderProcessPlan>()
+                        .eq(WorkOrderProcessPlan::getWorkOrderId, workOrderId));
+        boolean hasPlans = !existingPlans.isEmpty();
+
+        // 排产计划已填写数据（已排产/批次/参与人）的判定集合：已填写的排产资源不被模板覆盖
+        Set<Long> batchPlanIds = new HashSet<>();
+        Set<Long> participantPlanIds = new HashSet<>();
+        List<Long> planIds = existingPlans.stream().map(WorkOrderProcessPlan::getId)
+                .filter(Objects::nonNull).collect(Collectors.toList());
+        if (!planIds.isEmpty()) {
+            planBatchMapper.selectByPlanIds(planIds).forEach(b -> batchPlanIds.add(b.getPlanId()));
+            planParticipantMapper.selectByPlanIdsWithPersonnel(planIds).forEach(p -> participantPlanIds.add(p.getPlanId()));
+        }
+
+        // 3. 按工序类型归组现有记录（同一工序多批次会产生多条执行记录；同一工序类型可在模板中出现多次）
+        Map<Long, List<WorkOrderProcessExecution>> execByProcess = existingExecutions.stream()
+                .filter(e -> e.getProcessTypeId() != null)
+                .collect(Collectors.groupingBy(WorkOrderProcessExecution::getProcessTypeId,
+                        LinkedHashMap::new, Collectors.toList()));
+        Map<Long, List<WorkOrderProcessPlan>> planByProcess = new LinkedHashMap<>();
+        for (WorkOrderProcessPlan plan : existingPlans) {
+            if (plan.getProcessTypeId() != null) {
+                planByProcess.computeIfAbsent(plan.getProcessTypeId(), k -> new ArrayList<>()).add(plan);
+            }
+        }
+        Map<Long, Long> templateCountByProcess = templates.stream()
+                .filter(t -> t.getProcessTypeId() != null)
+                .collect(Collectors.groupingBy(PreparationProcessTemplate::getProcessTypeId, Collectors.counting()));
+
+        // 4. 工序名称映射（用于结果提示）
+        Map<Long, String> processNames = loadProcessNames(templates, existingExecutions, existingPlans);
+
+        ProcessTemplateRefreshResultDto result = new ProcessTemplateRefreshResultDto();
+        result.setWorkOrderId(workOrderId);
+        result.setWorkOrderCode(order.getWorkOrderCode());
+        Set<String> added = new LinkedHashSet<>();
+        Set<String> updated = new LinkedHashSet<>();
+        Set<String> deleted = new LinkedHashSet<>();
+        Set<String> kept = new LinkedHashSet<>();
+        // 工序类型ID → 新工序顺序（仅记录发生变化的工序，供同步请检单/检验任务）
+        Map<Long, Integer> changedSteps = new LinkedHashMap<>();
+
+        // 5. 逐条模板工序匹配并同步
+        for (int i = 0; i < templates.size(); i++) {
+            PreparationProcessTemplate template = templates.get(i);
+            int newStep = i + 1;
+            Long processTypeId = template.getProcessTypeId();
+            String name = processNameOf(processTypeId, processNames);
+            Integer[] roomEquipment = resolveTemplateRoomAndEquipment(template);
+            Integer roomId = roomEquipment[0];
+            Integer equipmentId = roomEquipment[1];
+            // 匹配既有工序：同一工序类型只出现一次时按类型匹配全部记录；
+            // 同一工序类型出现多次时优先按原工序顺序匹配，未匹配到则取该类型下剩余第一条
+            boolean repeatedProcess = processTypeId != null
+                    && templateCountByProcess.getOrDefault(processTypeId, 0L) > 1L;
+            List<WorkOrderProcessExecution> execs = processTypeId == null ? null
+                    : (repeatedProcess ? pollExecByStep(execByProcess, processTypeId, newStep)
+                    : execByProcess.remove(processTypeId));
+            WorkOrderProcessPlan plan = processTypeId == null ? null
+                    : (repeatedProcess ? pollPlanByStep(planByProcess, processTypeId, newStep)
+                    : pollFirstPlan(planByProcess, processTypeId));
+            boolean execMissing = execs == null || execs.isEmpty();
+
+            if (execMissing && plan == null) {
+                // 模板新增工序：新增待执行执行行，工单已有排产计划行时同时补建未排产草稿计划行
+                createExecutionFromTemplate(workOrderId, template, newStep, roomId, equipmentId);
+                if (hasPlans) {
+                    createPlanFromTemplate(workOrderId, template, newStep, roomId, equipmentId);
+                }
+                added.add(name);
+                continue;
+            }
+
+            // 匹配到已有工序：同步顺序与模板字段，继承已填数据
+            boolean processChanged = false;
+            boolean stepChanged = false;
+            if (!execMissing) {
+                for (WorkOrderProcessExecution exec : execs) {
+                    if (exec.getStepOrder() != null && !Objects.equals(exec.getStepOrder(), newStep)) {
+                        stepChanged = true;
+                    }
+                    if (updateExecutionFromTemplate(exec, template, newStep, roomId, equipmentId)) {
+                        processChanged = true;
+                    }
+                }
+            }
+            if (plan != null) {
+                if (plan.getStepOrder() != null && !Objects.equals(plan.getStepOrder(), newStep)) {
+                    stepChanged = true;
+                }
+                boolean populated = isPlanPopulated(plan, batchPlanIds, participantPlanIds);
+                if (updatePlanFromTemplate(plan, template, newStep, roomId, equipmentId, populated)) {
+                    processChanged = true;
+                }
+            } else if (hasPlans) {
+                // 工单已有排产计划但该工序缺少计划行：补建未排产草稿计划行
+                createPlanFromTemplate(workOrderId, template, newStep, roomId, equipmentId);
+                processChanged = true;
+            }
+            if (execMissing) {
+                // 有排产计划行但缺少执行行：补建执行行
+                createExecutionFromTemplate(workOrderId, template, newStep, roomId, equipmentId);
+                processChanged = true;
+            }
+            if (stepChanged && processTypeId != null) {
+                changedSteps.put(processTypeId, newStep);
+            }
+            if (processChanged) {
+                updated.add(name);
+            }
+        }
+
+        // 6. 模板已移除的工序：无任何已填数据的删除，有数据的保留并顺延到末尾
+        LinkedHashSet<Long> remainingProcessIds = new LinkedHashSet<>();
+        remainingProcessIds.addAll(execByProcess.keySet());
+        remainingProcessIds.addAll(planByProcess.keySet());
+        List<Long> orderedRemaining = remainingProcessIds.stream()
+                .filter(pid -> !isEmptyExecGroup(execByProcess.get(pid))
+                        || !isEmptyPlanGroup(planByProcess.get(pid)))
+                .sorted(Comparator.comparing(
+                        pid -> resolveOldStep(pid, execByProcess, planByProcess),
+                        Comparator.nullsFirst(Integer::compareTo)))
+                .collect(Collectors.toList());
+        int extraStep = templates.size();
+        for (Long processTypeId : orderedRemaining) {
+            String name = processNameOf(processTypeId, processNames);
+            List<WorkOrderProcessExecution> execs = execByProcess.getOrDefault(processTypeId, List.of());
+            List<WorkOrderProcessPlan> plans = planByProcess.getOrDefault(processTypeId, List.of());
+            boolean blank = true;
+            for (WorkOrderProcessExecution exec : execs) {
+                if (!isBlankExecution(exec)) {
+                    blank = false;
+                    break;
+                }
+            }
+            if (blank) {
+                for (WorkOrderProcessPlan plan : plans) {
+                    if (isPlanPopulated(plan, batchPlanIds, participantPlanIds)) {
+                        blank = false;
+                        break;
+                    }
+                }
+            }
+            if (blank) {
+                // 删除空白执行行与空白计划行
+                for (WorkOrderProcessExecution exec : execs) {
+                    participantMapper.physicalDeleteByExecutionId(exec.getId());
+                    baseMapper.physicalDeleteById(exec.getId());
+                }
+                for (WorkOrderProcessPlan plan : plans) {
+                    planBatchMapper.physicalDeleteByPlanId(plan.getId());
+                    planParticipantMapper.physicalDeleteByPlanId(plan.getId());
+                    planMapper.physicalDeleteById(plan.getId());
+                }
+                deleted.add(name);
+            } else {
+                // 已填数据/排产/执行数据：保留工序并顺延到模板工序之后
+                extraStep++;
+                Integer oldStep = null;
+                for (WorkOrderProcessExecution exec : execs) {
+                    if (oldStep == null) {
+                        oldStep = exec.getStepOrder();
+                    }
+                    if (!Objects.equals(exec.getStepOrder(), extraStep)) {
+                        updateExecutionStepOrder(exec.getId(), extraStep);
+                    }
+                }
+                for (WorkOrderProcessPlan plan : plans) {
+                    if (oldStep == null) {
+                        oldStep = plan.getStepOrder();
+                    }
+                    if (!Objects.equals(plan.getStepOrder(), extraStep)) {
+                        planMapper.update(null, new LambdaUpdateWrapper<WorkOrderProcessPlan>()
+                                .eq(WorkOrderProcessPlan::getId, plan.getId())
+                                .set(WorkOrderProcessPlan::getStepOrder, extraStep)
+                                .set(WorkOrderProcessPlan::getUpdatedBy, EntityUtils.getCurrentUserId())
+                                .set(WorkOrderProcessPlan::getUpdatedTime, LocalDateTime.now()));
+                    }
+                }
+                if (oldStep != null && !Objects.equals(oldStep, extraStep)) {
+                    changedSteps.put(processTypeId, extraStep);
+                }
+                kept.add(name);
+                result.getWarnings().add("工序【" + name + "】已从制剂模板移除，但工单中已有填写/执行数据，已保留并顺延至末尾");
+            }
+        }
+
+        // 7. 工序顺序变化时同步该工单请检单与检验任务的工序顺序，避免中间品门禁匹配失效
+        syncInspectionStepOrders(workOrderId, changedSteps);
+
+        // 8. 组装结果摘要
+        result.setAddedProcesses(new ArrayList<>(added));
+        result.setUpdatedProcesses(new ArrayList<>(updated));
+        result.setDeletedProcesses(new ArrayList<>(deleted));
+        result.setKeptProcesses(new ArrayList<>(kept));
+        result.setAddedCount(added.size());
+        result.setUpdatedCount(updated.size());
+        result.setDeletedCount(deleted.size());
+        result.setKeptCount(kept.size());
+        result.setMessage("工序模板刷新完成：新增 " + added.size() + " 道、更新 " + updated.size()
+                + " 道、删除空白 " + deleted.size() + " 道、保留已填数据工序 " + kept.size() + " 道");
+        return result;
+    }
+
+    /**
+     * 解析模板对应的配置室与设备（设备当前所在房间为权威值）
+     *
+     * @param template 工序模板
+     * @return [roomId, equipmentId]
+     */
+    private Integer[] resolveTemplateRoomAndEquipment(PreparationProcessTemplate template) {
+        Integer roomId = template.getRoomId();
+        Integer equipmentId = template.getEquipmentId();
+        Equipment equipment = preparationTemplateValidator.resolveEquipmentForBinding(
+                equipmentId, template.getEquipmentDesc(), roomId);
+        if (equipment != null) {
+            equipmentId = equipment.getEquipmentId();
+            Integer equipmentRoomId = equipment.getRoomId();
+            if (roomId == null) {
+                roomId = equipmentRoomId;
+            } else if (equipmentRoomId != null && !roomId.equals(equipmentRoomId)) {
+                // 设备当前所在房间为权威值，避免模板房间过期导致记录不一致
+                roomId = equipmentRoomId;
+            }
+        }
+        return new Integer[]{roomId, equipmentId};
+    }
+
+    /**
+     * 按模板新增工序执行行（待执行）
+     */
+    private void createExecutionFromTemplate(Long workOrderId, PreparationProcessTemplate template,
+                                             int stepOrder, Integer roomId, Integer equipmentId) {
+        WorkOrderProcessExecution exec = new WorkOrderProcessExecution();
+        exec.setWorkOrderId(workOrderId);
+        exec.setProcessTypeId(template.getProcessTypeId());
+        exec.setStepOrder(stepOrder);
+        exec.setRoomId(roomId);
+        exec.setEquipmentId(equipmentId);
+        exec.setUnitId(template.getUnitId());
+        exec.setProcessQty(template.getStandardQty());
+        exec.setKeyProcessParams(template.getKeyProcessParams());
+        exec.setRemark(template.getRemark());
+        exec.setStatus(ProcessExecutionStatus.PENDING);
+        exec.setLocked(0);
+        exec.setIsDeleted(0);
+        exec.setVersion(1);
+        this.save(exec);
+    }
+
+    /**
+     * 按模板新增排产计划行（草稿、未排产、无计划时间/数量）
+     */
+    private WorkOrderProcessPlan createPlanFromTemplate(Long workOrderId, PreparationProcessTemplate template,
+                                                        int stepOrder, Integer roomId, Integer equipmentId) {
+        WorkOrderProcessPlan plan = new WorkOrderProcessPlan();
+        plan.setWorkOrderId(workOrderId);
+        plan.setProcessTypeId(template.getProcessTypeId());
+        plan.setTemplateId(template.getTemplateId());
+        plan.setStepOrder(stepOrder);
+        plan.setUnitId(template.getUnitId());
+        plan.setRoomId(roomId);
+        plan.setEquipmentId(equipmentId);
+        plan.setRequireIntermediateInspection(
+                Integer.valueOf(1).equals(template.getRequireIntermediateInspection()) ? 1 : 0);
+        plan.setIntermediateInspectionItems(template.getIntermediateInspectionItems());
+        plan.setStatus("草稿");
+        plan.setScheduled(0);
+        plan.setIsDeleted(0);
+        plan.setVersion(0);
+        planMapper.insert(plan);
+        return plan;
+    }
+
+    /**
+     * 用模板最新字段同步一条既有执行记录
+     * <p>已开始/已完工/已锁定/已PDA提交的记录视为批记录的一部分，仅同步工序顺序，
+     * 不覆盖已登记的实际执行字段；未开工记录同步模板带入字段，已填写的数量与备注保留。</p>
+     *
+     * @return 是否有字段发生变化
+     */
+    private boolean updateExecutionFromTemplate(WorkOrderProcessExecution exec,
+                                                PreparationProcessTemplate template,
+                                                int newStep, Integer roomId, Integer equipmentId) {
+        boolean started = exec.getStartTime() != null || exec.getEndTime() != null
+                || exec.getCompletedTime() != null
+                || Integer.valueOf(1).equals(exec.getLocked())
+                || Integer.valueOf(1).equals(exec.getPdaSubmitted());
+        LambdaUpdateWrapper<WorkOrderProcessExecution> update = new LambdaUpdateWrapper<>();
+        update.eq(WorkOrderProcessExecution::getId, exec.getId());
+        boolean changed = false;
+        if (!Objects.equals(exec.getStepOrder(), newStep)) {
+            update.set(WorkOrderProcessExecution::getStepOrder, newStep);
+            changed = true;
+        }
+        if (!started) {
+            if (!Objects.equals(exec.getRoomId(), roomId)) {
+                update.set(WorkOrderProcessExecution::getRoomId, roomId);
+                changed = true;
+            }
+            if (!Objects.equals(exec.getEquipmentId(), equipmentId)) {
+                update.set(WorkOrderProcessExecution::getEquipmentId, equipmentId);
+                changed = true;
+            }
+            if (!Objects.equals(exec.getUnitId(), template.getUnitId())) {
+                update.set(WorkOrderProcessExecution::getUnitId, template.getUnitId());
+                changed = true;
+            }
+            if (!Objects.equals(exec.getKeyProcessParams(), template.getKeyProcessParams())) {
+                update.set(WorkOrderProcessExecution::getKeyProcessParams, template.getKeyProcessParams());
+                changed = true;
+            }
+            // 加工数量仅空值补齐（已填写的实际数量保留）
+            if (exec.getProcessQty() == null && template.getStandardQty() != null) {
+                update.set(WorkOrderProcessExecution::getProcessQty, template.getStandardQty());
+                changed = true;
+            }
+            // 备注保留已填内容，空值才带入模板备注
+            if (!StringUtils.hasText(exec.getRemark()) && StringUtils.hasText(template.getRemark())) {
+                update.set(WorkOrderProcessExecution::getRemark, template.getRemark());
+                changed = true;
+            }
+        }
+        if (changed) {
+            update.set(WorkOrderProcessExecution::getUpdatedBy, EntityUtils.getCurrentUserId())
+                    .set(WorkOrderProcessExecution::getUpdatedTime, LocalDateTime.now());
+            this.update(update);
+        }
+        return changed;
+    }
+
+    /**
+     * 用模板最新字段同步一条排产计划行
+     * <p>同步模板ID、工序顺序、中间品请检门禁快照；未填写排产数据的计划行同步房间/设备/计量单位，
+     * 已排产的计划行保留原排产资源（时间、数量、班组、批次、参与人、房间、设备）。</p>
+     *
+     * @return 是否有字段发生变化
+     */
+    private boolean updatePlanFromTemplate(WorkOrderProcessPlan plan, PreparationProcessTemplate template,
+                                           int newStep, Integer roomId, Integer equipmentId, boolean populated) {
+        LambdaUpdateWrapper<WorkOrderProcessPlan> update = new LambdaUpdateWrapper<>();
+        update.eq(WorkOrderProcessPlan::getId, plan.getId());
+        boolean changed = false;
+        if (!Objects.equals(plan.getTemplateId(), template.getTemplateId())) {
+            update.set(WorkOrderProcessPlan::getTemplateId, template.getTemplateId());
+            changed = true;
+        }
+        if (!Objects.equals(plan.getStepOrder(), newStep)) {
+            update.set(WorkOrderProcessPlan::getStepOrder, newStep);
+            changed = true;
+        }
+        int gateRequired = Integer.valueOf(1).equals(template.getRequireIntermediateInspection()) ? 1 : 0;
+        if (!Objects.equals(plan.getRequireIntermediateInspection(), gateRequired)) {
+            update.set(WorkOrderProcessPlan::getRequireIntermediateInspection, gateRequired);
+            changed = true;
+        }
+        if (!Objects.equals(plan.getIntermediateInspectionItems(), template.getIntermediateInspectionItems())) {
+            update.set(WorkOrderProcessPlan::getIntermediateInspectionItems, template.getIntermediateInspectionItems());
+            changed = true;
+        }
+        if (!populated) {
+            if (!Objects.equals(plan.getRoomId(), roomId)) {
+                update.set(WorkOrderProcessPlan::getRoomId, roomId);
+                changed = true;
+            }
+            if (!Objects.equals(plan.getEquipmentId(), equipmentId)) {
+                update.set(WorkOrderProcessPlan::getEquipmentId, equipmentId);
+                changed = true;
+            }
+            if (!Objects.equals(plan.getUnitId(), template.getUnitId())) {
+                update.set(WorkOrderProcessPlan::getUnitId, template.getUnitId());
+                changed = true;
+            }
+        }
+        if (changed) {
+            update.set(WorkOrderProcessPlan::getUpdatedBy, EntityUtils.getCurrentUserId())
+                    .set(WorkOrderProcessPlan::getUpdatedTime, LocalDateTime.now());
+            planMapper.update(null, update);
+        }
+        return changed;
+    }
+
+    /**
+     * 排产计划行是否已填写排产数据（已排产标识、计划时间/数量/班组、批次或参与人）
+     */
+    private boolean isPlanPopulated(WorkOrderProcessPlan plan, Set<Long> batchPlanIds,
+                                    Set<Long> participantPlanIds) {
+        if (plan == null) {
+            return false;
+        }
+        if (Integer.valueOf(1).equals(plan.getScheduled())) {
+            return true;
+        }
+        if (plan.getPlanStartTime() != null || plan.getPlanEndTime() != null
+                || plan.getPlanQty() != null || plan.getTeamId() != null) {
+            return true;
+        }
+        Long planId = plan.getId();
+        return planId != null && (batchPlanIds.contains(planId) || participantPlanIds.contains(planId));
+    }
+
+    /**
+     * 执行行是否为"空白行"（未填任何执行/参与/绩效/附件数据，未关联批次）
+     * <p>模板带入字段（配置室、设备、单位、关键工艺参数、加工数量）不作为已填数据判断；
+     * 备注视为用户可能填写的数据，非空即保留。</p>
+     */
+    private boolean isBlankExecution(WorkOrderProcessExecution exec) {
+        if (exec == null) {
+            return true;
+        }
+        if (exec.getStartTime() != null || exec.getEndTime() != null || exec.getCompletedTime() != null) {
+            return false;
+        }
+        if (Integer.valueOf(1).equals(exec.getLocked()) || Integer.valueOf(1).equals(exec.getPdaSubmitted())) {
+            return false;
+        }
+        if (Integer.valueOf(1).equals(exec.getManualTime()) || StringUtils.hasText(exec.getManualReason())) {
+            return false;
+        }
+        if (exec.getOperatorId() != null || StringUtils.hasText(exec.getOperatorName())) {
+            return false;
+        }
+        if (exec.getPlanBatchId() != null || StringUtils.hasText(exec.getRemark())) {
+            return false;
+        }
+        Long execId = exec.getId();
+        if (execId == null) {
+            return true;
+        }
+        Long participantCount = participantMapper.selectCount(
+                new QueryWrapper<WorkOrderProcessExecutionParticipant>().eq("execution_id", execId));
+        if (participantCount != null && participantCount > 0) {
+            return false;
+        }
+        Long performanceCount = performanceRecordMapper.selectCount(
+                new QueryWrapper<PerformanceRecord>().eq("execution_id", execId));
+        if (performanceCount != null && performanceCount > 0) {
+            return false;
+        }
+        Long checkCount = processCheckMapper.selectCount(
+                new QueryWrapper<WorkOrderProcessCheck>().eq("execution_id", execId));
+        if (checkCount != null && checkCount > 0) {
+            return false;
+        }
+        List<BusinessFileDto> files = businessFileService.list(
+                BizFileType.WORK_ORDER_PROCESS_EXECUTION.getCode(), execId, null, null);
+        return files == null || files.isEmpty();
+    }
+
+    /**
+     * 取工序类型对应的原工序顺序（优先执行记录，其次计划行）
+     */
+    private Integer resolveOldStep(Long processTypeId,
+                                   Map<Long, List<WorkOrderProcessExecution>> execByProcess,
+                                   Map<Long, List<WorkOrderProcessPlan>> planByProcess) {
+        List<WorkOrderProcessExecution> execs = execByProcess.get(processTypeId);
+        if (execs != null && !execs.isEmpty()) {
+            return execs.get(0).getStepOrder();
+        }
+        List<WorkOrderProcessPlan> plans = planByProcess.get(processTypeId);
+        return plans == null || plans.isEmpty() ? null : plans.get(0).getStepOrder();
+    }
+
+    /**
+     * 执行分组是否为空
+     */
+    private boolean isEmptyExecGroup(List<WorkOrderProcessExecution> execs) {
+        return execs == null || execs.isEmpty();
+    }
+
+    /**
+     * 计划分组是否为空
+     */
+    private boolean isEmptyPlanGroup(List<WorkOrderProcessPlan> plans) {
+        return plans == null || plans.isEmpty();
+    }
+
+    /**
+     * 同一工序类型在模板中出现多次时：按原工序顺序取出对应的执行行；
+     * 未按顺序命中时取该工序类型下剩余的第一组执行行
+     */
+    private List<WorkOrderProcessExecution> pollExecByStep(
+            Map<Long, List<WorkOrderProcessExecution>> execByProcess, Long processTypeId, int stepOrder) {
+        List<WorkOrderProcessExecution> all = execByProcess.get(processTypeId);
+        if (all == null || all.isEmpty()) {
+            return null;
+        }
+        List<WorkOrderProcessExecution> matched = all.stream()
+                .filter(e -> Objects.equals(e.getStepOrder(), stepOrder))
+                .collect(Collectors.toList());
+        if (!matched.isEmpty()) {
+            all.removeAll(matched);
+            if (all.isEmpty()) {
+                execByProcess.remove(processTypeId);
+            }
+            return matched;
+        }
+        // 未按顺序命中：取剩余的第一条及其同顺序批次行
+        WorkOrderProcessExecution first = all.get(0);
+        List<WorkOrderProcessExecution> group = all.stream()
+                .filter(e -> Objects.equals(e.getStepOrder(), first.getStepOrder()))
+                .collect(Collectors.toList());
+        all.removeAll(group);
+        if (all.isEmpty()) {
+            execByProcess.remove(processTypeId);
+        }
+        return group;
+    }
+
+    /**
+     * 同一工序类型在模板中出现多次时：按原工序顺序取出对应的计划行；
+     * 未按顺序命中时取该工序类型下剩余的第一条计划行
+     */
+    private WorkOrderProcessPlan pollPlanByStep(
+            Map<Long, List<WorkOrderProcessPlan>> planByProcess, Long processTypeId, int stepOrder) {
+        List<WorkOrderProcessPlan> all = planByProcess.get(processTypeId);
+        if (all == null || all.isEmpty()) {
+            return null;
+        }
+        WorkOrderProcessPlan matched = all.stream()
+                .filter(p -> Objects.equals(p.getStepOrder(), stepOrder))
+                .findFirst().orElse(null);
+        if (matched == null) {
+            matched = all.get(0);
+        }
+        all.remove(matched);
+        if (all.isEmpty()) {
+            planByProcess.remove(processTypeId);
+        }
+        return matched;
+    }
+
+    /**
+     * 取出某工序类型下的第一条计划行
+     */
+    private WorkOrderProcessPlan pollFirstPlan(
+            Map<Long, List<WorkOrderProcessPlan>> planByProcess, Long processTypeId) {
+        List<WorkOrderProcessPlan> all = planByProcess.remove(processTypeId);
+        return all == null || all.isEmpty() ? null : all.remove(0);
+    }
+
+    /**
+     * 更新单条执行记录的工序顺序
+     */
+    private void updateExecutionStepOrder(Long executionId, Integer stepOrder) {
+        if (executionId == null) {
+            return;
+        }
+        this.update(new LambdaUpdateWrapper<WorkOrderProcessExecution>()
+                .eq(WorkOrderProcessExecution::getId, executionId)
+                .set(WorkOrderProcessExecution::getStepOrder, stepOrder)
+                .set(WorkOrderProcessExecution::getUpdatedBy, EntityUtils.getCurrentUserId())
+                .set(WorkOrderProcessExecution::getUpdatedTime, LocalDateTime.now()));
+    }
+
+    /**
+     * 加载涉及到的工序类型名称映射
+     */
+    private Map<Long, String> loadProcessNames(List<PreparationProcessTemplate> templates,
+                                               List<WorkOrderProcessExecution> executions,
+                                               List<WorkOrderProcessPlan> plans) {
+        Set<Long> ids = new HashSet<>();
+        for (PreparationProcessTemplate t : templates) {
+            if (t.getProcessTypeId() != null) {
+                ids.add(t.getProcessTypeId());
+            }
+        }
+        for (WorkOrderProcessExecution e : executions) {
+            if (e.getProcessTypeId() != null) {
+                ids.add(e.getProcessTypeId());
+            }
+        }
+        for (WorkOrderProcessPlan p : plans) {
+            if (p.getProcessTypeId() != null) {
+                ids.add(p.getProcessTypeId());
+            }
+        }
+        Map<Long, String> names = new HashMap<>();
+        if (!ids.isEmpty()) {
+            for (ProcessType pt : processTypeMapper.selectBatchIds(ids)) {
+                if (pt != null && pt.getProcessId() != null) {
+                    names.put(pt.getProcessId().longValue(), pt.getProcessName());
+                }
+            }
+        }
+        return names;
+    }
+
+    /**
+     * 工序显示名称（缺失时兜底工序ID）
+     */
+    private String processNameOf(Long processTypeId, Map<Long, String> names) {
+        if (processTypeId == null) {
+            return "未知工序";
+        }
+        String name = names.get(processTypeId);
+        return StringUtils.hasText(name) ? name : "工序#" + processTypeId;
+    }
+
+    /**
+     * 工序顺序变化时同步该工单请检单与检验任务的工序顺序
+     * <p>中间品门禁按「工序顺序 + 工序类型」匹配请检单/检验任务，
+     * 不同步会导致已发起的请检与门禁工序失配。</p>
+     */
+    private void syncInspectionStepOrders(Long workOrderId, Map<Long, Integer> changedSteps) {
+        if (workOrderId == null || changedSteps == null || changedSteps.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<Long, Integer> entry : changedSteps.entrySet()) {
+            Long processTypeId = entry.getKey();
+            Integer newStep = entry.getValue();
+            if (processTypeId == null || newStep == null) {
+                continue;
+            }
+            inspectionRequestMapper.update(null, new LambdaUpdateWrapper<InspectionRequest>()
+                    .eq(InspectionRequest::getWorkOrderId, workOrderId)
+                    .eq(InspectionRequest::getProcessTypeId, processTypeId)
+                    .set(InspectionRequest::getStepOrder, newStep));
+            inspectionTaskMapper.update(null, new LambdaUpdateWrapper<InspectionTask>()
+                    .eq(InspectionTask::getWorkOrderId, workOrderId)
+                    .eq(InspectionTask::getProcessTypeId, processTypeId)
+                    .set(InspectionTask::getStepOrder, newStep));
+        }
     }
 
     // endregion

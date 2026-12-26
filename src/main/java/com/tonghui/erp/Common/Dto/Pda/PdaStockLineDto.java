@@ -24,6 +24,9 @@ public class PdaStockLineDto {
     /** 批号 */
     private String batchNumber;
 
+    /** 包装规格（验收带入，入库标签必须打印） */
+    private String packageSpec;
+
     /** 数量 */
     private BigDecimal quantity;
 

@@ -419,6 +419,7 @@ public class PdaStockServiceImpl implements PdaStockService {
         dto.setMaterialCode(label.getMaterialCode());
         dto.setMaterialName(label.getMaterialName());
         dto.setBatchNumber(label.getBatchNumber());
+        dto.setPackageSpec(label.getPackageSpec());
         dto.setQuantity(label.getQuantity());
         dto.setUnitName(label.getUnitName());
         dto.setWarehouseName(warehouseName(stockIn.getProdUnitId()));
@@ -920,6 +921,7 @@ public class PdaStockServiceImpl implements PdaStockService {
             line.setMaterialCode(detail != null ? detail.getItemCode() : label.getMaterialCode());
             line.setMaterialName(detail != null ? detail.getItemName() : label.getMaterialName());
             line.setBatchNumber(detail != null ? detail.getBatchNumber() : label.getBatchNumber());
+            line.setPackageSpec(detail != null ? detail.getPackageSpec() : null);
             line.setQuantity(detail != null ? detail.getQuantity() : label.getQuantity());
             line.setUnitName(detail != null ? detail.getUnitName() : label.getUnitName());
             line.setExpiryDate(detail == null ? null : detail.getExpiryDate());

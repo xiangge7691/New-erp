@@ -83,6 +83,12 @@ public class StockInDetail {
     private String batchNumber;
 
     /**
+     * 包装规格（验收明细带入，PDA 入库标签打印用）
+     */
+    @TableField(value = "package_spec")
+    private String packageSpec;
+
+    /**
      * 生产日期
      */
     @TableField(value = "production_date")

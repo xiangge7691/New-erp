@@ -1376,6 +1376,8 @@ public class AcceptanceOrderServiceImpl extends ServiceImpl<AcceptanceOrderMappe
             sid.setUnitName(material != null && StringUtils.hasText(material.getUnitName())
                     ? material.getUnitName() : d.getUnitName());
             sid.setBatchNumber(d.getBatchNumber());
+            // 包装规格随验收明细带入入库明细，供 PDA 入库标签打印
+            sid.setPackageSpec(d.getPackageSpec());
             // 明细级入库仓库（每条物料独立选择，缺省回退单据级仓库）
             sid.setProdUnitId(d.getProdUnitId() != null ? d.getProdUnitId() : acceptance.getProdUnitId());
             // 入库数量：服务端按 基准数量 − 取样数量 重算，不信任客户端或数据库旧值
@@ -1719,7 +1721,7 @@ public class AcceptanceOrderServiceImpl extends ServiceImpl<AcceptanceOrderMappe
     private static final String[] ACCEPTANCE_HEADERS = {
             "验收单号", "来源类型", "关联采购订单号", "关联采购计划编号", "收货单位", "状态", "交期", "备注",
             "序号", "物料编码", "物料名称", "物料分类", "单位", "采购数量", "到货数量", "取样数量", "入库数量",
-            "单价", "金额", "批号", "有效期至", "明细状态", "退货原因", "不合格说明", "供应商"
+            "单价", "金额", "批号", "有效期至", "明细状态", "退货原因", "不合格说明", "供应商", "包装规格"
     };
 
     /**
@@ -1814,6 +1816,7 @@ public class AcceptanceOrderServiceImpl extends ServiceImpl<AcceptanceOrderMappe
                 row.setReturnReason(d.getReturnReason());
                 row.setReturnRemark(d.getReturnRemark());
                 row.setSupplier(d.getSupplier());
+                row.setPackageSpec(d.getPackageSpec());
                 rows.add(row);
             }
         }
@@ -1883,6 +1886,7 @@ public class AcceptanceOrderServiceImpl extends ServiceImpl<AcceptanceOrderMappe
                 setExportText(r, 22, row.getReturnReason(), textStyle);
                 setExportText(r, 23, row.getReturnRemark(), textStyle);
                 setExportText(r, 24, row.getSupplier(), textStyle);
+                setExportText(r, 25, row.getPackageSpec(), textStyle);
             }
 
             // 表尾合计行（采购数量/到货数量/取样数量/入库数量/金额）
