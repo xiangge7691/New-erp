@@ -11,6 +11,8 @@ import com.tonghui.erp.Data.Entity.StockOutDetail;
 import com.tonghui.erp.Common.Dto.Stock.StockTransactionDetailDto;
 import com.tonghui.erp.Common.Dto.Stock.StockTransactionDto;
 import com.tonghui.erp.Data.mapper.ProductionUnitMapper;
+import com.tonghui.erp.Data.mapper.StockInDetailMapper;
+import com.tonghui.erp.Data.mapper.StockInMapper;
 import com.tonghui.erp.Data.mapper.StockMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -73,6 +75,18 @@ public class InventoryFlowTest {
      */
     @Autowired
     private ProductionUnitMapper productionUnitMapper;
+
+    /**
+     * 入库单数据访问层
+     */
+    @Autowired
+    private StockInMapper stockInMapper;
+
+    /**
+     * 入库单明细数据访问层
+     */
+    @Autowired
+    private StockInDetailMapper stockInDetailMapper;
 
     /**
      * 数据源（用于执行幂等建表脚本）
@@ -453,6 +467,75 @@ public class InventoryFlowTest {
         List<StockInDetail> details = stockInService.getStockInDetailsByStockInId(stockIn.getInId());
         assertEquals(1, details.size(), "追加同物料同批号明细应合并到已有明细");
         assertEquals(0, new BigDecimal("5").compareTo(details.get(0).getQuantity()), "合并后明细数量应为5");
+    }
+
+    /**
+     * 测试通过部分更新把草稿入库单状态改为已入库时联动库存：
+     * 草稿→已入库应真正入账（生成库存批次+入库流水），已入库→已取消应回滚库存，非法流转应拒绝
+     */
+    @Test
+    @Transactional
+    public void testPartialUpdateStatusToInboundAppliesInventory() {
+        Long prodUnitId = findAnyProdUnitId();
+        if (prodUnitId == null) {
+            System.out.println("无生产单位数据，跳过该测试");
+            return;
+        }
+
+        String itemCode = "INV-STATUS-001";
+        String batchNumber = "INV-STATUS-BT-" + System.currentTimeMillis();
+
+        // 构造草稿入库单（模拟验收/待扫码生成的草稿，此时无库存与流水）
+        StockIn stockIn = buildStockIn(prodUnitId);
+        stockIn.setInCode("TESTINC-STATUS-" + System.currentTimeMillis());
+        stockIn.setInStatus("草稿");
+        stockInMapper.insert(stockIn);
+        StockInDetail detail = buildInDetail(itemCode, batchNumber, prodUnitId, "5", "10");
+        detail.setInId(stockIn.getInId());
+        stockInDetailMapper.insert(detail);
+
+        // 非已入库→已入库：应联动库存入账
+        StockIn statusUpdate = new StockIn();
+        statusUpdate.setInId(stockIn.getInId());
+        statusUpdate.setInStatus("已入库");
+        stockInService.partialUpdateStockIn(statusUpdate);
+
+        assertEquals("已入库", stockInMapper.selectById(stockIn.getInId()).getInStatus(),
+                "状态应更新为已入库");
+        Stock stock = findStock(itemCode, prodUnitId, batchNumber);
+        assertNotNull(stock, "状态改为已入库后应生成库存批次");
+        assertEquals(0, new BigDecimal("5").compareTo(stock.getQuantity()), "库存数量应为5");
+        assertEquals(stockIn.getInId(), stock.getStockInId(), "库存批次应关联该入库单");
+        assertEquals(1, stockService.getTransactionsByStockId(stock.getStockId()).size(),
+                "状态改为已入库后应写入一条入库流水");
+
+        // 已入库期间禁止直接改为其他状态
+        StockIn illegalUpdate = new StockIn();
+        illegalUpdate.setInId(stockIn.getInId());
+        illegalUpdate.setInStatus("草稿");
+        assertThrows(RuntimeException.class, () -> stockInService.partialUpdateStockIn(illegalUpdate),
+                "已入库的入库单不能直接改为草稿");
+
+        // 已入库→已取消：应回滚库存并写调整流水
+        StockIn cancelUpdate = new StockIn();
+        cancelUpdate.setInId(stockIn.getInId());
+        cancelUpdate.setInStatus("已取消");
+        stockInService.partialUpdateStockIn(cancelUpdate);
+
+        assertEquals("已取消", stockInMapper.selectById(stockIn.getInId()).getInStatus(),
+                "状态应更新为已取消");
+        Stock afterCancel = stockMapper.selectById(stock.getStockId());
+        assertEquals(0, BigDecimal.ZERO.compareTo(afterCancel.getQuantity()),
+                "取消后库存数量应回滚为0");
+        assertEquals(2, stockService.getTransactionsByStockId(stock.getStockId()).size(),
+                "取消后应有入库与调整两条流水");
+
+        // 已取消的入库单不能恢复为已入库
+        StockIn restoreUpdate = new StockIn();
+        restoreUpdate.setInId(stockIn.getInId());
+        restoreUpdate.setInStatus("已入库");
+        assertThrows(RuntimeException.class, () -> stockInService.partialUpdateStockIn(restoreUpdate),
+                "已取消的入库单不能恢复为已入库");
     }
 
     // endregion
