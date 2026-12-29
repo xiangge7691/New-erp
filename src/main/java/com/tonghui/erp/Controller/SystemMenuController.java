@@ -240,6 +240,7 @@ public class SystemMenuController {
         copy.setPermType(source.getPermType());
         copy.setParentId(source.getParentId());
         copy.setDisplayOrder(source.getDisplayOrder());
+        copy.setIcon(source.getIcon());
         copy.setStatus(source.getStatus());
         copy.setCreatedTime(source.getCreatedTime());
         copy.setUpdatedTime(source.getUpdatedTime());
@@ -280,6 +281,8 @@ public class SystemMenuController {
         RouteMetaDto meta = new RouteMetaDto();
         meta.setTitle(p.getPermName());
         meta.setI18n(false);
+        // 菜单图标（为空时前端按菜单名称使用默认映射）
+        meta.setIcon(p.getIcon());
         route.setMeta(meta);
 
         // 处理子节点：同样过滤启用状态与菜单类型

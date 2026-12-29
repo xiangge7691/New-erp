@@ -41,6 +41,21 @@ public class ReturnOrderDetailDto {
     private String productionPlanName;
 
     /**
+     * 关联生产任务ID
+     */
+    private Long workOrderId;
+
+    /**
+     * 关联生产任务编号
+     */
+    private String workOrderCode;
+
+    /**
+     * 关联生产任务名称
+     */
+    private String workOrderName;
+
+    /**
      * 物料种数
      */
     private Integer materialCount;

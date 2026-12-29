@@ -32,6 +32,7 @@ import java.util.List;
  * │ 3  │ /api/warehouse/return-orders/out-order-materials/{no} │ GET    │ 获取出库单物料明细（含可退数量）│
  * │ 4  │ /api/warehouse/return-orders                          │ POST   │ 新增退库单                      │
  * │ 5  │ /api/warehouse/return-orders/{id}                     │ GET    │ 查询退库单详情                  │
+ * │ 6  │ /api/warehouse/return-orders/by-work-order/{id}       │ GET    │ 查询生产任务关联的退库单列表    │
  * └────┴───────────────────────────────────────────────────────┴────────┴─────────────────────────────────┘
  */
 @RestController
@@ -111,20 +112,45 @@ public class ReturnOrderController extends BaseController {
     /**
      * 获取可退库的出库单列表
      * <p>
-     * 仅展示"生产领料出库"且仍有可退额度的出库单
+     * 仅展示"生产领料出库"且仍有可退额度的出库单；
+     * 传入 workOrderId 时仅返回该生产任务领料发料生成的出库单
      * </p>
      *
      * 示例请求：
      * GET /api/warehouse/return-orders/available-out-orders
+     * GET /api/warehouse/return-orders/available-out-orders?workOrderId=462
      *
+     * @param workOrderId 生产任务ID（可选，传入时按生产任务过滤）
      * @return ApiResponse&lt;List&lt;AvailableOutOrderDto&gt;&gt; 可退库出库单列表（含可退总量、可退物料分类拼接串）
      */
     @GetMapping("/available-out-orders")
-    public ApiResponse<List<AvailableOutOrderDto>> availableOutOrders() {
+    public ApiResponse<List<AvailableOutOrderDto>> availableOutOrders(
+            @RequestParam(required = false) Long workOrderId) {
         try {
+            if (workOrderId != null) {
+                return success(returnOrderService.getAvailableOutOrdersByWorkOrder(workOrderId));
+            }
             return success(returnOrderService.getAvailableOutOrders());
         } catch (Exception ex) {
             return exception(ex, "获取可退库出库单");
+        }
+    }
+
+    /**
+     * 查询指定生产任务关联的退库单列表
+     *
+     * 示例请求：
+     * GET /api/warehouse/return-orders/by-work-order/462
+     *
+     * @param workOrderId 生产任务ID
+     * @return ApiResponse&lt;List&lt;ReturnOrder&gt;&gt; 该生产任务关联的退库单列表（按创建时间倒序）
+     */
+    @GetMapping("/by-work-order/{workOrderId}")
+    public ApiResponse<List<ReturnOrder>> listByWorkOrder(@PathVariable Long workOrderId) {
+        try {
+            return success(returnOrderService.listByWorkOrder(workOrderId));
+        } catch (Exception ex) {
+            return exception(ex, "查询生产任务退库单");
         }
     }
 

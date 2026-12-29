@@ -122,6 +122,11 @@ public class PermissionController extends BaseCrudController<Permission, Permiss
         updateWrapper.set("perm_type",permission.getPermType() != null ?permission.getPermType() : originalPermission.getPermType());
         updateWrapper.set("parent_id",permission.getParentId()); // 直接使用permission.getParentId()
         updateWrapper.set("display_order",permission.getDisplayOrder() != null ?permission.getDisplayOrder() : originalPermission.getDisplayOrder());
+        // 图标：传空字符串表示清空图标；未传（null）保持原值
+        if (permission.getIcon() != null) {
+            String icon = permission.getIcon().trim();
+            updateWrapper.set("icon", icon.isEmpty() ? null : icon);
+        }
         updateWrapper.set("perm_status",permission.getPermStatus() != null ?permission.getPermStatus() : originalPermission.getPermStatus());
         updateWrapper.set("updated_time", java.time.LocalDateTime.now());
 
