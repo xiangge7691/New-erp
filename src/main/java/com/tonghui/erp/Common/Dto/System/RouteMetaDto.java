@@ -20,4 +20,9 @@ public class RouteMetaDto {
      * 是否支持国际化
      */
     private boolean i18n;
+
+    /**
+     * 菜单图标（Iconify 图标名，来源 permission.icon）
+     */
+    private String icon;
 }

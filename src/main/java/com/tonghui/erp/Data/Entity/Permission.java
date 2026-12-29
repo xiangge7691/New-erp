@@ -57,6 +57,12 @@ public class Permission extends AuditEntity {
     @TableField(value = "display_order")
     private Integer displayOrder;
 
+    /**
+     * 菜单图标（Iconify 图标名，如 ri:home-4-line；仅菜单类型有值）
+     */
+    @TableField(value = "icon")
+    private String icon;
+
     // endregion
 
     // region 状态与审计字段
