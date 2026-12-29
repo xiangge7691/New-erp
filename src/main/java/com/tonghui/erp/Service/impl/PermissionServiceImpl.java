@@ -157,7 +157,7 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
         
         // 转换为DTO
         List<PermissionDto> permissionDtos = permissionEntities.stream()
-                .map(converters::toPermissionDto)
+                .map(this::toPermissionDto)
                 .collect(Collectors.toList());
         
         // 构建分页结果
@@ -251,7 +251,7 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
         List<Permission> permissions = this.list(new QueryWrapper<Permission>().orderByAsc("display_order"));
         
         List<PermissionDto> permissionDtos = permissions.stream()
-                .map(converters::toPermissionDto)
+                .map(this::toPermissionDto)
                 .collect(Collectors.toList());
         
         // 构建树结构
@@ -308,6 +308,24 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
     // ===================================
     
     /**
+     * 将Permission实体转换为PermissionDto（显式回填菜单图标）
+     * <p>
+     * 除 MapStruct 字段映射外，额外显式复制 icon 字段：
+     * 防止增量编译时 MapStruct 生成的转换实现未随实体新增字段更新，导致 icon 丢失
+     * </p>
+     *
+     * @param permissionEntity Permission实体
+     * @return PermissionDto对象
+     */
+    private PermissionDto toPermissionDto(Permission permissionEntity) {
+        PermissionDto permissionDto = converters.toPermissionDto(permissionEntity);
+        if (permissionDto != null) {
+            permissionDto.setIcon(permissionEntity.getIcon());
+        }
+        return permissionDto;
+    }
+
+    /**
      * 将Permission实体转换为PermissionDto
      * @param permissionEntity Permission实体
      * @return PermissionDto对象
@@ -317,7 +335,11 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
         if (permissionEntity == null) return null;
         
         PermissionDto permissionDto = converters.toPermissionDto(permissionEntity);
-        
+        if (permissionDto != null) {
+            // 显式回填菜单图标：避免 MapStruct 生成实现未随实体字段更新时丢失 icon
+            permissionDto.setIcon(permissionEntity.getIcon());
+        }
+
         List<RolePerm> rolePerms = rolePermService.list(new QueryWrapper<RolePerm>().eq("perm_id", permissionEntity.getPermId()));
         List<RoleDto> roleDtos = new ArrayList<>();
         for (RolePerm rolePerm : rolePerms) {
