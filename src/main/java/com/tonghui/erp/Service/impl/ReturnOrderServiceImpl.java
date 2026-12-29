@@ -11,6 +11,7 @@ import com.tonghui.erp.Common.Dto.Warehouse.ReturnOrderDetailDto;
 import com.tonghui.erp.Common.Dto.Warehouse.ReturnOrderDetailItemDto;
 import com.tonghui.erp.Common.utils.EntityUtils;
 import com.tonghui.erp.Data.Entity.ProductionPlan;
+import com.tonghui.erp.Data.Entity.ProductionPick;
 import com.tonghui.erp.Data.Entity.ProductionUnit;
 import com.tonghui.erp.Data.Entity.ReturnOrder;
 import com.tonghui.erp.Data.Entity.ReturnOrderDetail;
@@ -19,6 +20,8 @@ import com.tonghui.erp.Data.Entity.StockOut;
 import com.tonghui.erp.Data.Entity.StockOutDetail;
 import com.tonghui.erp.Data.Entity.StockIn;
 import com.tonghui.erp.Data.Entity.User;
+import com.tonghui.erp.Data.Entity.WorkOrder;
+import com.tonghui.erp.Data.mapper.ProductionPickMapper;
 import com.tonghui.erp.Data.mapper.ProductionPlanMapper;
 import com.tonghui.erp.Data.mapper.ProductionUnitMapper;
 import com.tonghui.erp.Data.mapper.ReturnOrderDetailMapper;
@@ -28,6 +31,7 @@ import com.tonghui.erp.Data.mapper.StockInMapper;
 import com.tonghui.erp.Data.mapper.StockOutDetailMapper;
 import com.tonghui.erp.Data.mapper.StockOutMapper;
 import com.tonghui.erp.Data.mapper.UserMapper;
+import com.tonghui.erp.Data.mapper.WorkOrderMapper;
 import com.tonghui.erp.Service.ReturnOrderService;
 import com.tonghui.erp.Service.StockService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,6 +47,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -95,6 +100,14 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
     @Autowired
     private UserMapper userMapper;
 
+    /** 生产领料单数据访问层，用于反查退库单关联的生产任务 */
+    @Autowired
+    private ProductionPickMapper productionPickMapper;
+
+    /** 生产任务数据访问层，用于回填退库单关联的生产任务信息 */
+    @Autowired
+    private WorkOrderMapper workOrderMapper;
+
     /** 退库单号生成最大重试次数（处理并发编号冲突） */
     private static final int MAX_RETRY = 3;
 
@@ -136,6 +149,7 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         if (StringUtils.hasText(keyword)) {
             wrapper.and(w -> w.like("return_no", keyword)
                     .or().like("out_order_no", keyword)
+                    .or().like("work_order_code", keyword)
                     .or().exists("SELECT 1 FROM return_order_detail d WHERE d.return_order_id = return_order.id "
                             + "AND d.material_name LIKE CONCAT('%', {0}, '%')", keyword));
         }
@@ -165,51 +179,127 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         }
         wrapper.orderByDesc("created_time");
         Page<ReturnOrder> result = this.page(page, wrapper);
+        // 批量解析生产计划名称、关联制剂名称与生产任务信息
+        enrichReturnOrders(result.getRecords());
+        return result;
+    }
 
+    /**
+     * 查询指定生产任务关联的退库单列表
+     * <p>
+     * 同时兼容已写入 work_order_id 的新数据，以及仅有出库单号、需经出库单反查生产任务的历史数据
+     * </p>
+     *
+     * @param workOrderId 生产任务ID
+     * @return 该生产任务关联的退库单列表（按创建时间倒序）
+     */
+    @Override
+    public List<ReturnOrder> listByWorkOrder(Long workOrderId) {
+        if (workOrderId == null) {
+            return List.of();
+        }
+        // 该生产任务关联的出库单号集合（领料单发料生成的出库单）
+        Set<String> linkedOutCodes = resolveOutCodesByWorkOrder(workOrderId);
+        QueryWrapper<ReturnOrder> wrapper = new QueryWrapper<>();
+        wrapper.and(w -> {
+            w.eq("work_order_id", workOrderId);
+            if (!linkedOutCodes.isEmpty()) {
+                w.or().in("out_order_no", linkedOutCodes);
+            }
+        });
+        wrapper.orderByDesc("created_time");
+        List<ReturnOrder> records = this.list(wrapper);
+        enrichReturnOrders(records);
+        return records;
+    }
+
+    /**
+     * 批量补全退库单展示字段
+     * <p>
+     * 解析生产计划名称、关联制剂名称（经出库单→生产计划）以及生产任务编号/名称
+     * </p>
+     *
+     * @param records 退库单列表
+     */
+    private void enrichReturnOrders(List<ReturnOrder> records) {
+        if (records == null || records.isEmpty()) {
+            return;
+        }
         // 批量解析生产计划名称（按生产计划编号关联 production_plan 表）
-        List<ReturnOrder> records = result.getRecords();
-        if (!records.isEmpty()) {
-            List<String> planNos = records.stream()
-                    .map(ReturnOrder::getProductionPlanNo)
+        List<String> planNos = records.stream()
+                .map(ReturnOrder::getProductionPlanNo)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<String, String> planNameMap = resolvePlanNames(planNos);
+        records.forEach(r -> r.setProductionPlanName(planNameMap.get(r.getProductionPlanNo())));
+
+        // 批量解析关联制剂名称（两步：out_order_no → stock_out.plan_number → production_plan.preparation_name）
+        List<String> outOrderNos = records.stream()
+                .map(ReturnOrder::getOutOrderNo)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .collect(Collectors.toList());
+        if (!outOrderNos.isEmpty()) {
+            // 第一步：通过 out_order_no 查询 stock_out 获取 plan_number
+            QueryWrapper<StockOut> outWrapper = new QueryWrapper<>();
+            outWrapper.in("out_code", outOrderNos);
+            outWrapper.select("out_code", "plan_number");
+            Map<String, String> outToPlanMap = stockOutMapper.selectList(outWrapper).stream()
+                    .collect(Collectors.toMap(StockOut::getOutCode, so -> so.getPlanNumber() != null ? so.getPlanNumber() : "", (a, b) -> a));
+
+            // 第二步：通过 plan_number 查询 production_plan 获取 preparation_name
+            List<String> linkedPlanNumbers = outToPlanMap.values().stream()
                     .filter(StringUtils::hasText)
                     .distinct()
                     .collect(Collectors.toList());
-            Map<String, String> planNameMap = resolvePlanNames(planNos);
-            records.forEach(r -> r.setProductionPlanName(planNameMap.get(r.getProductionPlanNo())));
-
-            // 批量解析关联制剂名称（两步：out_order_no → stock_out.plan_number → production_plan.preparation_name）
-            List<String> outOrderNos = records.stream()
-                    .map(ReturnOrder::getOutOrderNo)
-                    .filter(StringUtils::hasText)
-                    .distinct()
-                    .collect(Collectors.toList());
-            if (!outOrderNos.isEmpty()) {
-                // 第一步：通过 out_order_no 查询 stock_out 获取 plan_number
-                QueryWrapper<StockOut> outWrapper = new QueryWrapper<>();
-                outWrapper.in("out_code", outOrderNos);
-                outWrapper.select("out_code", "plan_number");
-                Map<String, String> outToPlanMap = stockOutMapper.selectList(outWrapper).stream()
-                        .collect(Collectors.toMap(StockOut::getOutCode, so -> so.getPlanNumber() != null ? so.getPlanNumber() : "", (a, b) -> a));
-
-                // 第二步：通过 plan_number 查询 production_plan 获取 preparation_name
-                List<String> linkedPlanNumbers = outToPlanMap.values().stream()
-                        .filter(StringUtils::hasText)
-                        .distinct()
-                        .collect(Collectors.toList());
-                if (!linkedPlanNumbers.isEmpty()) {
-                    Map<String, String> planToPrepNameMap = resolvePreparationNames(linkedPlanNumbers);
-                    records.forEach(r -> {
-                        if (StringUtils.hasText(r.getOutOrderNo())) {
-                            String planNo = outToPlanMap.get(r.getOutOrderNo());
-                            if (StringUtils.hasText(planNo)) {
-                                r.setPreparationName(planToPrepNameMap.get(planNo));
-                            }
+            if (!linkedPlanNumbers.isEmpty()) {
+                Map<String, String> planToPrepNameMap = resolvePreparationNames(linkedPlanNumbers);
+                records.forEach(r -> {
+                    if (StringUtils.hasText(r.getOutOrderNo())) {
+                        String planNo = outToPlanMap.get(r.getOutOrderNo());
+                        if (StringUtils.hasText(planNo)) {
+                            r.setPreparationName(planToPrepNameMap.get(planNo));
                         }
-                    });
-                }
+                    }
+                });
             }
         }
-        return result;
+
+        // 补全生产任务信息（历史退库单未落 work_order_id，按出库单反查）
+        List<String> missingWorkOrderOutNos = records.stream()
+                .filter(r -> r.getWorkOrderId() == null || !StringUtils.hasText(r.getWorkOrderCode()))
+                .map(ReturnOrder::getOutOrderNo)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<String, StockOut> outMap = new HashMap<>();
+        if (!missingWorkOrderOutNos.isEmpty()) {
+            outMap = stockOutMapper.selectList(new QueryWrapper<StockOut>().in("out_code", missingWorkOrderOutNos))
+                    .stream().collect(Collectors.toMap(StockOut::getOutCode, o -> o, (a, b) -> a));
+        }
+        Map<Long, WorkOrder> workOrderCache = new HashMap<>();
+        for (ReturnOrder r : records) {
+            WorkOrder workOrder = null;
+            if (r.getWorkOrderId() != null) {
+                workOrder = workOrderCache.get(r.getWorkOrderId());
+                if (workOrder == null && !workOrderCache.containsKey(r.getWorkOrderId())) {
+                    workOrder = workOrderMapper.selectById(r.getWorkOrderId());
+                    workOrderCache.put(r.getWorkOrderId(), workOrder);
+                }
+            } else if (StringUtils.hasText(r.getOutOrderNo())) {
+                workOrder = resolveWorkOrderByOutOrder(outMap.get(r.getOutOrderNo()));
+            }
+            if (workOrder != null) {
+                if (r.getWorkOrderId() == null) {
+                    r.setWorkOrderId(workOrder.getWorkOrderId());
+                }
+                if (!StringUtils.hasText(r.getWorkOrderCode())) {
+                    r.setWorkOrderCode(workOrder.getWorkOrderCode());
+                }
+                r.setWorkOrderName(workOrder.getWorkOrderName());
+            }
+        }
     }
 
     /**
@@ -222,9 +312,42 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
      */
     @Override
     public List<AvailableOutOrderDto> getAvailableOutOrders() {
+        return queryAvailableOutOrders(null);
+    }
+
+    /**
+     * 获取指定生产任务可退库的出库单列表
+     * <p>
+     * 仅返回该生产任务领料发料生成、且仍有可退额度的生产领料出库单
+     * </p>
+     *
+     * @param workOrderId 生产任务ID
+     * @return 可退库出库单列表（含可退总量）
+     */
+    @Override
+    public List<AvailableOutOrderDto> getAvailableOutOrdersByWorkOrder(Long workOrderId) {
+        return queryAvailableOutOrders(workOrderId);
+    }
+
+    /**
+     * 查询可退库的出库单列表（可选按生产任务过滤）
+     *
+     * @param workOrderId 生产任务ID（为空时查询全部可退库出库单）
+     * @return 可退库出库单列表
+     */
+    private List<AvailableOutOrderDto> queryAvailableOutOrders(Long workOrderId) {
         // 查询生产领料出库单
         QueryWrapper<StockOut> outWrapper = new QueryWrapper<>();
-        outWrapper.in("out_type", RETURNABLE_OUT_TYPES).orderByDesc("out_date");
+        outWrapper.in("out_type", RETURNABLE_OUT_TYPES);
+        if (workOrderId != null) {
+            // 仅保留该生产任务关联的出库单
+            Set<String> linkedOutCodes = resolveOutCodesByWorkOrder(workOrderId);
+            if (linkedOutCodes.isEmpty()) {
+                return List.of();
+            }
+            outWrapper.in("out_code", linkedOutCodes);
+        }
+        outWrapper.orderByDesc("out_date");
         List<StockOut> outOrders = stockOutMapper.selectList(outWrapper);
         if (outOrders.isEmpty()) {
             return List.of();
@@ -436,6 +559,12 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         ReturnOrder order = new ReturnOrder();
         order.setOutOrderNo(dto.getOutOrderNo());
         order.setProductionPlanNo(out.getPlanNumber());
+        // 联动生产任务：按出库单反查生产领料单/生产任务，写入 work_order_id / work_order_code
+        WorkOrder linkedWorkOrder = resolveWorkOrderByOutOrder(out);
+        if (linkedWorkOrder != null) {
+            order.setWorkOrderId(linkedWorkOrder.getWorkOrderId());
+            order.setWorkOrderCode(linkedWorkOrder.getWorkOrderCode());
+        }
         order.setMaterialCount(details.size());
         order.setTotalQuantity(totalQuantity);
         order.setTotalAmount(totalAmount);
@@ -545,6 +674,26 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         dto.setOutOrderNo(order.getOutOrderNo());
         dto.setProductionPlanNo(order.getProductionPlanNo());
         dto.setProductionPlanName(resolvePlanName(order.getProductionPlanNo()));
+        // 联动生产任务信息：优先取主表已落库字段，历史数据按出库单反查补全
+        Long workOrderId = order.getWorkOrderId();
+        String workOrderCode = order.getWorkOrderCode();
+        WorkOrder workOrder = null;
+        if (workOrderId != null) {
+            workOrder = workOrderMapper.selectById(workOrderId);
+        }
+        if (workOrder == null && StringUtils.hasText(order.getOutOrderNo())) {
+            StockOut out = stockOutMapper.selectOne(new QueryWrapper<StockOut>()
+                    .eq("out_code", order.getOutOrderNo()).last("LIMIT 1"));
+            workOrder = resolveWorkOrderByOutOrder(out);
+        }
+        if (workOrder != null) {
+            dto.setWorkOrderId(workOrder.getWorkOrderId());
+            dto.setWorkOrderCode(StringUtils.hasText(workOrderCode) ? workOrderCode : workOrder.getWorkOrderCode());
+            dto.setWorkOrderName(workOrder.getWorkOrderName());
+        } else {
+            dto.setWorkOrderId(workOrderId);
+            dto.setWorkOrderCode(workOrderCode);
+        }
         dto.setMaterialCount(order.getMaterialCount());
         dto.setTotalQuantity(order.getTotalQuantity());
         dto.setTotalAmount(order.getTotalAmount());
@@ -581,6 +730,111 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
     // ===================================
     // 私有工具方法
     // ===================================
+
+    /**
+     * 按出库单解析关联的生产任务
+     * <p>
+     * 解析顺序：生产领料单（stock_out_id / stock_out_code）→ related_order 匹配领料单号
+     * → related_order 直接匹配生产任务编号
+     * </p>
+     *
+     * @param out 出库单（可为null）
+     * @return 关联生产任务，无法解析返回null
+     */
+    private WorkOrder resolveWorkOrderByOutOrder(StockOut out) {
+        if (out == null) {
+            return null;
+        }
+        // 1) 通过领料单发料关联的出库单ID/出库单号反查领料单
+        List<ProductionPick> picks = productionPickMapper.selectList(new QueryWrapper<ProductionPick>()
+                .and(w -> w.eq("stock_out_id", out.getOutId())
+                        .or().eq("stock_out_code", out.getOutCode()))
+                .last("LIMIT 1"));
+        ProductionPick pick = picks.isEmpty() ? null : picks.get(0);
+        // 2) related_order 可能直接存领料单号
+        if (pick == null && StringUtils.hasText(out.getRelatedOrder())) {
+            picks = productionPickMapper.selectList(new QueryWrapper<ProductionPick>()
+                    .eq("pick_code", out.getRelatedOrder()).last("LIMIT 1"));
+            pick = picks.isEmpty() ? null : picks.get(0);
+        }
+        if (pick != null && pick.getWorkOrderId() != null) {
+            WorkOrder workOrder = workOrderMapper.selectById(pick.getWorkOrderId());
+            if (workOrder != null) {
+                return workOrder;
+            }
+            // 生产任务已删除时回退领料单上的任务快照
+            WorkOrder snapshot = new WorkOrder();
+            snapshot.setWorkOrderId(pick.getWorkOrderId());
+            snapshot.setWorkOrderCode(pick.getWorkOrderCode());
+            snapshot.setWorkOrderName(pick.getWorkOrderName());
+            return snapshot;
+        }
+        // 3) related_order 直接存生产任务编号
+        if (StringUtils.hasText(out.getRelatedOrder())) {
+            List<WorkOrder> orders = workOrderMapper.selectList(new QueryWrapper<WorkOrder>()
+                    .eq("work_order_code", out.getRelatedOrder()).last("LIMIT 1"));
+            if (!orders.isEmpty()) {
+                return orders.get(0);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 解析指定生产任务关联的生产领料出库单号集合
+     * <p>
+     * 来源：该生产任务的生产领料单（stock_out_id / stock_out_code），
+     * 以及 stock_out.related_order 等于领料单号或生产任务编号的出库单
+     * </p>
+     *
+     * @param workOrderId 生产任务ID
+     * @return 出库单号集合
+     */
+    private Set<String> resolveOutCodesByWorkOrder(Long workOrderId) {
+        Set<String> outCodes = new LinkedHashSet<>();
+        if (workOrderId == null) {
+            return outCodes;
+        }
+        List<ProductionPick> picks = productionPickMapper.selectList(
+                new QueryWrapper<ProductionPick>().eq("work_order_id", workOrderId));
+        Set<Long> relatedOutIds = new LinkedHashSet<>();
+        Set<String> relatedKeys = new HashSet<>();
+        for (ProductionPick pick : picks) {
+            if (pick.getStockOutId() != null) {
+                relatedOutIds.add(pick.getStockOutId());
+            }
+            if (StringUtils.hasText(pick.getStockOutCode())) {
+                outCodes.add(pick.getStockOutCode());
+            }
+            if (StringUtils.hasText(pick.getPickCode())) {
+                relatedKeys.add(pick.getPickCode());
+            }
+            if (StringUtils.hasText(pick.getWorkOrderCode())) {
+                relatedKeys.add(pick.getWorkOrderCode());
+            }
+        }
+        WorkOrder workOrder = workOrderMapper.selectById(workOrderId);
+        if (workOrder != null && StringUtils.hasText(workOrder.getWorkOrderCode())) {
+            relatedKeys.add(workOrder.getWorkOrderCode());
+        }
+        if (!relatedOutIds.isEmpty()) {
+            for (StockOut out : stockOutMapper.selectBatchIds(relatedOutIds)) {
+                if (StringUtils.hasText(out.getOutCode())) {
+                    outCodes.add(out.getOutCode());
+                }
+            }
+        }
+        if (!relatedKeys.isEmpty()) {
+            List<StockOut> relatedOuts = stockOutMapper.selectList(
+                    new QueryWrapper<StockOut>().in("related_order", relatedKeys));
+            for (StockOut out : relatedOuts) {
+                if (StringUtils.hasText(out.getOutCode())) {
+                    outCodes.add(out.getOutCode());
+                }
+            }
+        }
+        return outCodes;
+    }
 
     /**
      * 校验并规范化检查结果

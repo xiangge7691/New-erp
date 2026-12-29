@@ -54,6 +54,12 @@ public class PermissionDto {
      * <p>权限在界面中的显示顺序</p>
      */
     private Integer displayOrder;
+
+    /**
+     * 菜单图标
+     * <p>Iconify 图标名（如 ri:home-4-line），用于导航栏菜单展示</p>
+     */
+    private String icon;
     
     /**
      * 权限状态

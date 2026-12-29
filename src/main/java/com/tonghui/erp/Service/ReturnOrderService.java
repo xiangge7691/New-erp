@@ -50,6 +50,25 @@ public interface ReturnOrderService extends IService<ReturnOrder> {
     List<AvailableOutOrderDto> getAvailableOutOrders();
 
     /**
+     * 获取指定生产任务可退库的出库单列表
+     * <p>
+     * 仅返回该生产任务领料发料生成、且仍有可退额度的生产领料出库单
+     * </p>
+     *
+     * @param workOrderId 生产任务ID
+     * @return 可退库出库单列表（含可退总量）
+     */
+    List<AvailableOutOrderDto> getAvailableOutOrdersByWorkOrder(Long workOrderId);
+
+    /**
+     * 查询指定生产任务关联的退库单列表
+     *
+     * @param workOrderId 生产任务ID
+     * @return 该生产任务关联的退库单列表（按创建时间倒序）
+     */
+    List<ReturnOrder> listByWorkOrder(Long workOrderId);
+
+    /**
      * 获取出库单物料明细（含可退数量）
      *
      * @param outOrderNo 出库单号

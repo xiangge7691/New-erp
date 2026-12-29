@@ -52,6 +52,24 @@ public class ReturnOrder extends AuditEntity {
     private String productionPlanNo;
 
     /**
+     * 关联生产任务ID（work_order.work_order_id）
+     */
+    @TableField(value = "work_order_id")
+    private Long workOrderId;
+
+    /**
+     * 关联生产任务编号（冗余，便于查询展示）
+     */
+    @TableField(value = "work_order_code")
+    private String workOrderCode;
+
+    /**
+     * 关联生产任务名称（非表字段，查询时按生产任务编号解析填充）
+     */
+    @TableField(exist = false)
+    private String workOrderName;
+
+    /**
      * 生产计划名称（非表字段，查询时按生产计划编号解析填充）
      */
     @TableField(exist = false)
