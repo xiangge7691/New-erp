@@ -344,6 +344,20 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
     @Override
     @Transactional
     public void updateStockIn(StockIn stockIn, List<StockInDetail> details) {
+        // 状态流转联动库存：先取原单，处理"已入库→已取消"回滚（需用旧明细），再更新主表与明细
+        StockIn existing = stockIn.getInId() == null ? null : stockInMapper.selectById(stockIn.getInId());
+        String fromStatus = existing != null ? existing.getInStatus() : null;
+        String toStatus = StringUtils.hasText(stockIn.getInStatus())
+                ? stockIn.getInStatus() : fromStatus;
+        boolean statusChanged = existing != null && toStatus != null
+                && !Objects.equals(fromStatus, toStatus);
+        if (statusChanged) {
+            validateStatusTransition(fromStatus, toStatus);
+            if ("已取消".equals(toStatus)) {
+                rollbackInboundOnStatusChange(existing, getStockInDetailsByStockInId(existing.getInId()));
+            }
+        }
+
         // 更新入库单主表
         stockInMapper.updateById(stockIn);
 
@@ -378,6 +392,12 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
             }
         }
         // 如果 details 为 null，不处理明细，保持原样
+
+        // 非已入库改为已入库：用更新后的明细与单据字段联动库存入账
+        if (statusChanged && "已入库".equals(toStatus)) {
+            applyInboundOnStatusChange(existing, stockIn,
+                    getStockInDetailsByStockInId(stockIn.getInId()));
+        }
     }
 
     /**
@@ -389,6 +409,24 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
     @Override
     @Transactional
     public void partialUpdateStockIn(StockIn stockIn) {
+        // 状态流转联动库存：非已入库→已入库时真正入账，已入库→已取消时回滚库存
+        StockIn existing = stockIn.getInId() == null ? null : stockInMapper.selectById(stockIn.getInId());
+        if (existing != null && StringUtils.hasText(stockIn.getInStatus())) {
+            String fromStatus = existing.getInStatus();
+            String toStatus = stockIn.getInStatus();
+            if (!Objects.equals(fromStatus, toStatus)) {
+                validateStatusTransition(fromStatus, toStatus);
+                if ("已入库".equals(toStatus)) {
+                    // 以本次提交的非空字段合并原单信息后执行入库联动，保证仓库/类型与更新后一致
+                    applyInboundOnStatusChange(existing, stockIn,
+                            getStockInDetailsByStockInId(stockIn.getInId()));
+                } else if ("已取消".equals(toStatus)) {
+                    rollbackInboundOnStatusChange(existing,
+                            getStockInDetailsByStockInId(stockIn.getInId()));
+                }
+            }
+        }
+
         // 构建 UpdateWrapper，只更新非 null 字段
         UpdateWrapper<StockIn> updateWrapper = new UpdateWrapper<>();
         updateWrapper.eq("in_id", stockIn.getInId());
@@ -507,6 +545,105 @@ public class StockInServiceImpl extends ServiceImpl<StockInMapper, StockIn> impl
         // 更新入库单状态为已取消
         stockIn.setInStatus("已取消");
         stockInMapper.updateById(stockIn);
+    }
+
+    // endregion
+
+    // region 状态流转库存联动
+    // ===================================
+    // 状态流转库存联动
+    // ===================================
+
+    /**
+     * 校验入库单状态流转是否合法
+     * <p>
+     * 已入库为库存已入账的终态：不能直接改为其他状态（需先取消入库回滚库存）；
+     * 已取消的入库单库存已回滚，不能恢复为已入库
+     * </p>
+     *
+     * @param fromStatus 当前状态
+     * @param toStatus   目标状态
+     */
+    private void validateStatusTransition(String fromStatus, String toStatus) {
+        if (Objects.equals(fromStatus, toStatus)) {
+            return;
+        }
+        if ("已入库".equals(fromStatus) && !"已取消".equals(toStatus)) {
+            throw new RuntimeException("已入库的入库单不能直接修改为「" + toStatus + "」，如需撤销请先取消入库");
+        }
+        if ("已取消".equals(fromStatus) && "已入库".equals(toStatus)) {
+            throw new RuntimeException("已取消的入库单不能恢复为已入库");
+        }
+    }
+
+    /**
+     * 状态改为已入库时联动库存入账
+     * <p>与确认入库口径一致：按明细 upsert 库存批次并写库存流水，成品入库回填工单入库时间；
+     * 任一步失败抛异常整体回滚，避免出现"状态已入库但库存未增加"的数据不一致</p>
+     *
+     * @param existing 数据库中的原入库单
+     * @param incoming 本次提交的变更字段（可为null）
+     * @param details  入库明细列表
+     */
+    private void applyInboundOnStatusChange(StockIn existing, StockIn incoming, List<StockInDetail> details) {
+        if (details == null || details.isEmpty()) {
+            throw new RuntimeException("入库单没有明细，无法入库");
+        }
+        // 合并原单与本次提交的非空字段，作为库存联动口径
+        StockIn merged = new StockIn();
+        BeanUtils.copyProperties(existing, merged);
+        if (incoming != null) {
+            if (incoming.getInCode() != null) {
+                merged.setInCode(incoming.getInCode());
+            }
+            if (incoming.getInType() != null) {
+                merged.setInType(incoming.getInType());
+            }
+            if (incoming.getProdUnitId() != null) {
+                merged.setProdUnitId(incoming.getProdUnitId());
+            }
+            if (incoming.getSupplierId() != null) {
+                merged.setSupplierId(incoming.getSupplierId());
+            }
+            if (incoming.getRelatedOrder() != null) {
+                merged.setRelatedOrder(incoming.getRelatedOrder());
+            }
+            if (incoming.getPlanNumber() != null) {
+                merged.setPlanNumber(incoming.getPlanNumber());
+            }
+            if (incoming.getWorkOrderId() != null) {
+                merged.setWorkOrderId(incoming.getWorkOrderId());
+            }
+            if (incoming.getWorkOrderCode() != null) {
+                merged.setWorkOrderCode(incoming.getWorkOrderCode());
+            }
+            if (incoming.getInDate() != null) {
+                merged.setInDate(incoming.getInDate());
+            }
+            if (incoming.getRemark() != null) {
+                merged.setRemark(incoming.getRemark());
+            }
+        }
+        stockService.applyInbound(merged, details);
+        // 成品入库时回填工单入库时间（与新增/确认入库口径一致）
+        if ("成品入库".equals(merged.getInType()) && merged.getWorkOrderId() != null
+                && merged.getInDate() != null) {
+            workOrderService.syncWorkOrderTime(merged.getWorkOrderId(), "inboundTime", merged.getInDate());
+        }
+    }
+
+    /**
+     * 状态由已入库改为已取消时回滚库存
+     * <p>与取消入库口径一致：按明细扣减对应库存批次并写调整流水</p>
+     *
+     * @param existing 数据库中的原入库单
+     * @param details  入库明细列表
+     */
+    private void rollbackInboundOnStatusChange(StockIn existing, List<StockInDetail> details) {
+        if (details == null || details.isEmpty()) {
+            throw new RuntimeException("入库单没有明细，无法取消");
+        }
+        stockService.rollbackInbound(existing, details);
     }
 
     // endregion
