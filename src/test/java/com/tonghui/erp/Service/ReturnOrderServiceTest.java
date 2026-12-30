@@ -622,6 +622,55 @@ public class ReturnOrderServiceTest {
     }
 
     /**
+     * 测试新增退库单直接传已完成：创建即回增库存并生成退库流水
+     */
+    @Test
+    public void testCreateCompletedReturnOrder() {
+        Long stockId = null;
+        Long outId = null;
+        Long orderId = null;
+        try {
+            Stock stock = createStock(new BigDecimal("5.0"));
+            stockId = stock.getStockId();
+            outId = createStockOut(stock.getStockId(), new BigDecimal("3.0"));
+
+            ReturnOrderCreateDto dto = new ReturnOrderCreateDto();
+            dto.setOutOrderNo(testOutCode);
+            dto.setStatus("已完成");
+            ReturnItemRequest item = new ReturnItemRequest();
+            item.setInventoryKey(TEST_ITEM_CODE + "_" + lastTestInCode);
+            item.setReturnQuantity(new BigDecimal("1.0"));
+            dto.setItems(List.of(item));
+
+            ReturnOrder order = returnOrderService.createReturnOrder(dto);
+            orderId = order.getId();
+            org.junit.jupiter.api.Assertions.assertEquals("已完成", order.getStatus(), "状态应为已完成");
+            Stock updated = stockMapper.selectById(stockId);
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    updated.getQuantity().compareTo(new BigDecimal("6.0")), "创建即入库，库存应为6.0");
+            List<StockTransaction> txs = stockTransactionMapper.selectList(new QueryWrapper<StockTransaction>()
+                    .eq("related_type", "return").eq("related_id", orderId));
+            org.junit.jupiter.api.Assertions.assertEquals(1, txs.size(), "应生成1条退库流水");
+            // 已完成不能重复确认
+            Long createdOrderId = orderId;
+            org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> returnOrderService.confirmReturnOrder(createdOrderId), "已完成的退库单不能重复确认");
+            // 非法状态值拒绝
+            ReturnOrderCreateDto invalid = new ReturnOrderCreateDto();
+            invalid.setOutOrderNo(testOutCode);
+            invalid.setStatus("已取消");
+            invalid.setItems(List.of(item));
+            org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> returnOrderService.createReturnOrder(invalid), "新增状态仅支持草稿或已完成");
+        } catch (Exception e) {
+            System.err.println("测试失败: " + e.getMessage());
+            e.printStackTrace();
+        } finally {
+            cleanup(stockId, outId, orderId);
+        }
+    }
+
+    /**
      * 测试取消草稿退库单：不涉及库存，释放可退额度
      */
     @Test

@@ -234,6 +234,7 @@ public class ReturnOrderController extends BaseController {
      *              <li>outOrderNo：关联出库单号（必填）</li>
      *              <li>remark：备注（可选）</li>
      *              <li>returnRoom：退料间（可选，退料存放位置）</li>
+     *              <li>status：退库单状态（可选：草稿/已完成，为空默认草稿；传已完成时创建即回增库存）</li>
      *              <li>outerPackageCheck：外包装检查（可选，合格/不合格，为空默认合格）</li>
      *              <li>appearanceCheck：性状检查（可选，合格/不合格，为空默认合格）</li>
      *              <li>returnPersonName：退库人姓名（可选，前端下拉选择）</li>
@@ -250,7 +251,7 @@ public class ReturnOrderController extends BaseController {
     public ApiResponse<ReturnOrder> create(@RequestBody ReturnOrderCreateDto dto) {
         try {
             ReturnOrder order = returnOrderService.createReturnOrder(dto);
-            return success(order, "退库单已保存为草稿");
+            return success(order, "已完成".equals(order.getStatus()) ? "退库成功，库存已更新" : "退库单已保存为草稿");
         } catch (Exception ex) {
             return exception(ex, "新增退库单");
         }

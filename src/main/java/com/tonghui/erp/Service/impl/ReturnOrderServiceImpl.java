@@ -489,14 +489,14 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
     // ===================================
 
     /**
-     * 新增退库单（草稿）
+     * 新增退库单
      * <p>
-     * 校验退库数量不超过可退数量后保存为草稿状态，仅落库主表与明细，不回增库存；
-     * 库存回增在确认退库（草稿→已完成）时执行
+     * 校验退库数量不超过可退数量后保存主表与明细：默认保存为草稿（不回增库存，
+     * 库存回增在确认退库时执行）；传入状态为已完成时创建即回增库存并写退库流水
      * </p>
      *
-     * @param dto 退库请求（出库单号+明细）
-     * @return 创建后的退库单（草稿状态，含单号与汇总数据）
+     * @param dto 退库请求（出库单号+明细，可选状态）
+     * @return 创建后的退库单（含单号与汇总数据）
      */
     @Override
     @Transactional
@@ -585,8 +585,13 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         order.setTotalAmount(totalAmount);
         order.setRemark(dto.getRemark());
         order.setReturnRoom(dto.getReturnRoom());
-        // 新增固定为草稿，不归库存
-        order.setStatus(STATUS_DRAFT);
+        // 允许直接传已完成（创建即入库），为空默认草稿
+        String targetStatus = StringUtils.hasText(dto.getStatus())
+                ? dto.getStatus().trim() : STATUS_DRAFT;
+        if (!STATUS_DRAFT.equals(targetStatus) && !STATUS_COMPLETED.equals(targetStatus)) {
+            throw new RuntimeException("退库单状态只能为草稿或已完成");
+        }
+        order.setStatus(targetStatus);
         order.setOuterPackageCheck(outerPackageCheck);
         order.setAppearanceCheck(appearanceCheck);
         order.setReturnPersonName(dto.getReturnPersonName());
@@ -615,6 +620,13 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         for (ReturnOrderDetail detail : details) {
             detail.setReturnOrderId(order.getId());
             returnOrderDetailMapper.insert(detail);
+        }
+
+        // 直接传已完成：创建即回增库存并写退库流水
+        if (STATUS_COMPLETED.equals(targetStatus)) {
+            for (ReturnOrderDetail detail : details) {
+                applyReturn(order, detail);
+            }
         }
 
         return order;

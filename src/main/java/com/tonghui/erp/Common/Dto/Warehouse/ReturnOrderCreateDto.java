@@ -31,6 +31,11 @@ public class ReturnOrderCreateDto {
     private String returnRoom;
 
     /**
+     * 退库单状态（可选：草稿/已完成，为空默认草稿；直接传已完成时创建即回增库存）
+     */
+    private String status;
+
+    /**
      * 外包装检查结果：合格/不合格（可选，为空默认合格）
      */
     private String outerPackageCheck;
