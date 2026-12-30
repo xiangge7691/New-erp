@@ -26,6 +26,11 @@ public class ReturnOrderCreateDto {
     private String remark;
 
     /**
+     * 退料间（退料存放位置，可选）
+     */
+    private String returnRoom;
+
+    /**
      * 外包装检查结果：合格/不合格（可选，为空默认合格）
      */
     private String outerPackageCheck;

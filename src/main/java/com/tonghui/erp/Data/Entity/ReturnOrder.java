@@ -105,6 +105,18 @@ public class ReturnOrder extends AuditEntity {
     @TableField(value = "remark")
     private String remark;
 
+    /**
+     * 退库单状态：草稿（不回增库存）/ 已完成（已回增库存）/ 已取消（已回滚库存）
+     */
+    @TableField(value = "status")
+    private String status;
+
+    /**
+     * 退料间（退料存放位置，文本）
+     */
+    @TableField(value = "return_room")
+    private String returnRoom;
+
     // endregion
 
     // region 检查与人员字段

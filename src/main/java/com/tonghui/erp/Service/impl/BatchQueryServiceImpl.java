@@ -241,10 +241,11 @@ public class BatchQueryServiceImpl implements BatchQueryService {
                     .stream().collect(Collectors.groupingBy(ProductionPickDetail::getPickId)));
         }
 
-        // 退库
+        // 退库（仅展示已完成的退库单，草稿未归库存、已取消已回滚）
         if (StringUtils.hasText(planNumber)) {
             ctx.setReturns(returnOrderService.list(new QueryWrapper<ReturnOrder>()
-                    .eq("production_plan_no", planNumber)));
+                    .eq("production_plan_no", planNumber)
+                    .and(w -> w.eq("status", "已完成").or().isNull("status"))));
         }
 
         // 成品入库

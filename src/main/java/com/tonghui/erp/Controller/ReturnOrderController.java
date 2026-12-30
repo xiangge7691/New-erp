@@ -30,9 +30,11 @@ import java.util.List;
  * │ 1  │ /api/warehouse/return-orders                          │ GET    │ 查询退库单列表（分页）          │
  * │ 2  │ /api/warehouse/return-orders/available-out-orders     │ GET    │ 获取可退库的出库单列表          │
  * │ 3  │ /api/warehouse/return-orders/out-order-materials/{no} │ GET    │ 获取出库单物料明细（含可退数量）│
- * │ 4  │ /api/warehouse/return-orders                          │ POST   │ 新增退库单                      │
+ * │ 4  │ /api/warehouse/return-orders                          │ POST   │ 新增退库单（草稿，不归库存）    │
  * │ 5  │ /api/warehouse/return-orders/{id}                     │ GET    │ 查询退库单详情                  │
  * │ 6  │ /api/warehouse/return-orders/by-work-order/{id}       │ GET    │ 查询生产任务关联的退库单列表    │
+ * │ 7  │ /api/warehouse/return-orders/{id}/confirm             │ POST   │ 确认退库（草稿→已完成，入库存） │
+ * │ 8  │ /api/warehouse/return-orders/{id}/cancel              │ POST   │ 取消退库（已完成需回滚库存）    │
  * └────┴───────────────────────────────────────────────────────┴────────┴─────────────────────────────────┘
  */
 @RestController
@@ -62,7 +64,7 @@ public class ReturnOrderController extends BaseController {
      *
      * 示例请求：
      * GET /api/warehouse/return-orders?keyword=TK-20260817&pageIndex=0&pageSize=20
-     * GET /api/warehouse/return-orders?returnPersonName=张三&acceptorName=李四&reviewerName=王五&returnTimeStart=2026-10-01 00:00:00&returnTimeEnd=2026-10-31 23:59:59&pageIndex=0&pageSize=20
+     * GET /api/warehouse/return-orders?returnPersonName=张三&acceptorName=李四&reviewerName=王五&returnTimeStart=2026-10-01 00:00:00&returnTimeEnd=2026-10-31 23:59:59&status=草稿&pageIndex=0&pageSize=20
      *
      * @param keyword          搜索关键词（退库单号/出库单号/物料名称，可选）
      * @param startTime        创建时间起始（可选，格式：yyyy-MM-dd HH:mm:ss）
@@ -72,9 +74,10 @@ public class ReturnOrderController extends BaseController {
      * @param reviewerName     审核人姓名（可选，模糊匹配）
      * @param returnTimeStart  退库时间起始（可选，格式：yyyy-MM-dd HH:mm:ss）
      * @param returnTimeEnd    退库时间结束（可选，格式：yyyy-MM-dd HH:mm:ss）
+     * @param status           退库单状态（可选：草稿/已完成/已取消）
      * @param pageIndex        页码（从0开始）
      * @param pageSize         每页数量（默认20）
-     * @return ApiResponse&lt;PagedResult&lt;ReturnOrder&gt;&gt; 分页结果（主表信息列表，含退库人/验收人/审核人/退库时间）
+     * @return ApiResponse&lt;PagedResult&lt;ReturnOrder&gt;&gt; 分页结果（主表信息列表，含退库人/验收人/审核人/退库时间/状态）
      */
     @GetMapping
     public ApiResponse<PagedResult<ReturnOrder>> list(
@@ -86,6 +89,7 @@ public class ReturnOrderController extends BaseController {
             @RequestParam(required = false) String reviewerName,
             @RequestParam(required = false) String returnTimeStart,
             @RequestParam(required = false) String returnTimeEnd,
+            @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int pageIndex,
             @RequestParam(defaultValue = "20") int pageSize) {
         try {
@@ -95,7 +99,7 @@ public class ReturnOrderController extends BaseController {
             Page<ReturnOrder> page = returnOrderService.queryReturnOrders(
                     keyword, startTime, endTime,
                     returnPersonName, acceptorName, reviewerName,
-                    returnTimeStart, returnTimeEnd,
+                    returnTimeStart, returnTimeEnd, status,
                     safePageIndex, safePageSize);
 
             PagedResult<ReturnOrder> result = new PagedResult<>();
@@ -198,10 +202,10 @@ public class ReturnOrderController extends BaseController {
     // ===================================
 
     /**
-     * 新增退库单
+     * 新增退库单（草稿）
      * <p>
-     * 校验退库数量不超过可退数量（出库数量-已退数量）后回增库存
-     * （原库存行不存在时按出库明细重建），并生成退库流水
+     * 校验退库数量不超过可退数量（出库数量-已退数量）后保存为草稿状态，
+     * 草稿不归库存；确认退库（草稿→已完成）时才回增库存并生成退库流水
      * </p>
      *
      * 示例请求：
@@ -210,6 +214,7 @@ public class ReturnOrderController extends BaseController {
      * {
      *   "outOrderNo": "CK-20260701-001",
      *   "remark": "生产余料退回",
+     *   "returnRoom": "一车间退料间",
      *   "outerPackageCheck": "合格",
      *   "appearanceCheck": "合格",
      *   "returnPersonName": "张三",
@@ -228,6 +233,7 @@ public class ReturnOrderController extends BaseController {
      *            <ul>
      *              <li>outOrderNo：关联出库单号（必填）</li>
      *              <li>remark：备注（可选）</li>
+     *              <li>returnRoom：退料间（可选，退料存放位置）</li>
      *              <li>outerPackageCheck：外包装检查（可选，合格/不合格，为空默认合格）</li>
      *              <li>appearanceCheck：性状检查（可选，合格/不合格，为空默认合格）</li>
      *              <li>returnPersonName：退库人姓名（可选，前端下拉选择）</li>
@@ -244,9 +250,65 @@ public class ReturnOrderController extends BaseController {
     public ApiResponse<ReturnOrder> create(@RequestBody ReturnOrderCreateDto dto) {
         try {
             ReturnOrder order = returnOrderService.createReturnOrder(dto);
-            return success(order, "退库成功");
+            return success(order, "退库单已保存为草稿");
         } catch (Exception ex) {
             return exception(ex, "新增退库单");
+        }
+    }
+
+    // endregion
+
+    // region 状态流转
+    // ===================================
+    // 状态流转
+    // ===================================
+
+    /**
+     * 确认退库：草稿 → 已完成
+     * <p>
+     * 复核可退数量后按明细回增库存（原库存行不存在时按出库明细重建），
+     * 生成退库流水，并将状态更新为已完成
+     * </p>
+     *
+     * 示例请求：
+     * POST /api/warehouse/return-orders/1/confirm
+     *
+     * @param id 退库单ID
+     * @return ApiResponse&lt;ReturnOrder&gt; 确认后的退库单（状态为已完成）
+     */
+    @OperationLog(module = "退货单", type = OperationType.UPDATE, desc = "确认退库",
+            businessType = "RETURN_ORDER", businessId = "#id")
+    @PostMapping("/{id}/confirm")
+    public ApiResponse<ReturnOrder> confirm(@PathVariable Long id) {
+        try {
+            ReturnOrder order = returnOrderService.confirmReturnOrder(id);
+            return success(order, "退库确认成功，库存已更新");
+        } catch (Exception ex) {
+            return exception(ex, "确认退库");
+        }
+    }
+
+    /**
+     * 取消退库：草稿/已完成 → 已取消
+     * <p>
+     * 草稿取消仅释放可退额度，不涉及库存；已完成取消会扣减已回增的库存并写入调整流水
+     * </p>
+     *
+     * 示例请求：
+     * POST /api/warehouse/return-orders/1/cancel
+     *
+     * @param id 退库单ID
+     * @return ApiResponse&lt;ReturnOrder&gt; 取消后的退库单（状态为已取消）
+     */
+    @OperationLog(module = "退货单", type = OperationType.UPDATE, desc = "取消退库",
+            businessType = "RETURN_ORDER", businessId = "#id")
+    @PostMapping("/{id}/cancel")
+    public ApiResponse<ReturnOrder> cancel(@PathVariable Long id) {
+        try {
+            ReturnOrder order = returnOrderService.cancelReturnOrder(id);
+            return success(order, "退库单已取消");
+        } catch (Exception ex) {
+            return exception(ex, "取消退库");
         }
     }
 
