@@ -58,9 +58,10 @@ import java.util.stream.Collectors;
 /**
  * 退库单服务实现类
  * <p>
- * 实现退库单查询、可退库出库单/出库明细查询及新增退库业务：
- * 新增退库时在同事务内校验退库数量不超过可退数量（出库数量-已退数量），
- * 回增库存（原库存行不存在时按出库明细重建），生成退库流水并保存主表与明细
+ * 实现退库单查询、可退库出库单/出库明细查询及退库单状态流转：
+ * 新增退库保存为草稿（不归库存）；确认退库（草稿→已完成）时在同事务内
+ * 复核可退数量并回增库存（原库存行不存在时按出库明细重建）、生成退库流水；
+ * 取消退库（草稿/已完成→已取消）时，已完成的单据实扣减回增的库存并写调整流水
  * </p>
  */
 @Service
@@ -117,6 +118,15 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
     /** 物料分类拼接分隔符 */
     private static final String CATEGORY_SEPARATOR = ",";
 
+    /** 退库单状态：草稿（未归库存） */
+    public static final String STATUS_DRAFT = "草稿";
+
+    /** 退库单状态：已完成（已回增库存） */
+    public static final String STATUS_COMPLETED = "已完成";
+
+    /** 退库单状态：已取消（已回滚库存、释放可退额度） */
+    public static final String STATUS_CANCELLED = "已取消";
+
     // endregion
 
     // region 查询操作
@@ -135,15 +145,16 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
      * @param reviewerName     审核人姓名（可选，模糊匹配）
      * @param returnTimeStart  退库时间起始（可选）
      * @param returnTimeEnd    退库时间结束（可选）
+     * @param status           退库单状态（可选：草稿/已完成/已取消）
      * @param pageIndex        页码（从0开始）
      * @param pageSize         每页数量
-     * @return 分页结果（主表信息列表，含退库人/验收人/审核人/退库时间）
+     * @return 分页结果（主表信息列表，含退库人/验收人/审核人/退库时间/状态）
      */
     @Override
     public Page<ReturnOrder> queryReturnOrders(String keyword, String startTime, String endTime,
                                                String returnPersonName, String acceptorName, String reviewerName,
                                                String returnTimeStart, String returnTimeEnd,
-                                               int pageIndex, int pageSize) {
+                                               String status, int pageIndex, int pageSize) {
         Page<ReturnOrder> page = new Page<>(pageIndex + 1, pageSize);
         QueryWrapper<ReturnOrder> wrapper = new QueryWrapper<>();
         if (StringUtils.hasText(keyword)) {
@@ -152,6 +163,10 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
                     .or().like("work_order_code", keyword)
                     .or().exists("SELECT 1 FROM return_order_detail d WHERE d.return_order_id = return_order.id "
                             + "AND d.material_name LIKE CONCAT('%', {0}, '%')", keyword));
+        }
+        // 状态精确过滤
+        if (StringUtils.hasText(status)) {
+            wrapper.eq("status", status.trim());
         }
         // 创建时间范围查询
         if (StringUtils.hasText(startTime)) {
@@ -474,14 +489,14 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
     // ===================================
 
     /**
-     * 新增退库单
+     * 新增退库单（草稿）
      * <p>
-     * 校验退库数量不超过可退数量后回增库存（无同批次库存则新增库存记录），
-     * 生成退库流水，并保存退库单主表与明细
+     * 校验退库数量不超过可退数量后保存为草稿状态，仅落库主表与明细，不回增库存；
+     * 库存回增在确认退库（草稿→已完成）时执行
      * </p>
      *
      * @param dto 退库请求（出库单号+明细）
-     * @return 创建后的退库单（含单号与汇总数据）
+     * @return 创建后的退库单（草稿状态，含单号与汇总数据）
      */
     @Override
     @Transactional
@@ -569,6 +584,9 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         order.setTotalQuantity(totalQuantity);
         order.setTotalAmount(totalAmount);
         order.setRemark(dto.getRemark());
+        order.setReturnRoom(dto.getReturnRoom());
+        // 新增固定为草稿，不归库存
+        order.setStatus(STATUS_DRAFT);
         order.setOuterPackageCheck(outerPackageCheck);
         order.setAppearanceCheck(appearanceCheck);
         order.setReturnPersonName(dto.getReturnPersonName());
@@ -593,27 +611,118 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
             }
         }
 
-        // 逐项回增库存并写流水
+        // 草稿仅落库明细，不回增库存（确认退库时才入账）
         for (ReturnOrderDetail detail : details) {
-            applyReturn(order.getId(), dto.getOutOrderNo(), order.getReturnNo(), detail);
+            detail.setReturnOrderId(order.getId());
+            returnOrderDetailMapper.insert(detail);
         }
 
         return order;
     }
 
     /**
-     * 执行单条退库库存回增并写流水
+     * 确认退库：草稿 → 已完成
      * <p>
-     * 按出库明细的库存ID回增库存：原库存行存在则数量累加，
-     * 已因出库清零被删除则按出库明细信息重建库存行，并生成退库流水（正变动）
+     * 复核可退数量（排除本单自身已占用的额度）后逐项回增库存并写退库流水，
+     * 回填明细实际回增的库存批次ID，最后将单据状态更新为已完成
      * </p>
      *
-     * @param orderId    退库单主表ID
-     * @param outOrderNo 出库单号（流水备注用）
-     * @param returnNo   退库单号（流水关联单据号）
-     * @param detail     退库明细（含出库明细ID与回增数量）
+     * @param id 退库单ID
+     * @return 确认后的退库单
      */
-    private void applyReturn(Long orderId, String outOrderNo, String returnNo, ReturnOrderDetail detail) {
+    @Override
+    @Transactional
+    public ReturnOrder confirmReturnOrder(Long id) {
+        ReturnOrder order = this.getById(id);
+        if (order == null) {
+            throw new RuntimeException("退库单不存在");
+        }
+        if (!STATUS_DRAFT.equals(order.getStatus())) {
+            throw new RuntimeException("仅草稿状态的退库单可确认");
+        }
+        List<ReturnOrderDetail> details = returnOrderDetailMapper.selectList(
+                new QueryWrapper<ReturnOrderDetail>().eq("return_order_id", id).orderByAsc("id"));
+        if (details.isEmpty()) {
+            throw new RuntimeException("退库单没有明细，无法确认");
+        }
+
+        // 复核可退数量：汇总时排除本单，按出库明细累计本单数量后与可退数量比较
+        Map<Long, BigDecimal> returnedExcludingSelf = sumReturnedByOutDetailId(id);
+        Map<Long, BigDecimal> thisOrderQtyByOutDetail = new HashMap<>();
+        for (ReturnOrderDetail detail : details) {
+            thisOrderQtyByOutDetail.merge(detail.getOutDetailId(),
+                    detail.getReturnQuantity(), BigDecimal::add);
+        }
+        for (Map.Entry<Long, BigDecimal> entry : thisOrderQtyByOutDetail.entrySet()) {
+            StockOutDetail outDetail = stockOutDetailMapper.selectById(entry.getKey());
+            if (outDetail == null) {
+                throw new RuntimeException("出库明细不存在（ID=" + entry.getKey() + "）");
+            }
+            BigDecimal available = calcAvailable(outDetail.getQuantity(),
+                    returnedExcludingSelf.get(outDetail.getOutDetailId()));
+            if (entry.getValue().compareTo(available) > 0) {
+                throw new RuntimeException("退库数量不能超过可退数量: " + outDetail.getItemName()
+                        + "（可退 " + available.toPlainString()
+                        + "，本次退库 " + entry.getValue().toPlainString() + "）");
+            }
+        }
+        for (ReturnOrderDetail detail : details) {
+            applyReturn(order, detail);
+        }
+
+        order.setStatus(STATUS_COMPLETED);
+        this.updateById(order);
+        return order;
+    }
+
+    /**
+     * 取消退库：草稿/已完成 → 已取消
+     * <p>
+     * 草稿取消不涉及库存，仅释放可退额度；已完成取消需按明细扣减已回增的库存并写调整流水
+     * </p>
+     *
+     * @param id 退库单ID
+     * @return 取消后的退库单
+     */
+    @Override
+    @Transactional
+    public ReturnOrder cancelReturnOrder(Long id) {
+        ReturnOrder order = this.getById(id);
+        if (order == null) {
+            throw new RuntimeException("退库单不存在");
+        }
+        String fromStatus = order.getStatus();
+        if (!STATUS_DRAFT.equals(fromStatus) && !STATUS_COMPLETED.equals(fromStatus)) {
+            throw new RuntimeException("仅草稿或已完成状态的退库单可取消");
+        }
+        if (STATUS_COMPLETED.equals(fromStatus)) {
+            // 已完成已回增库存：取消时逐项回滚库存
+            List<ReturnOrderDetail> details = returnOrderDetailMapper.selectList(
+                    new QueryWrapper<ReturnOrderDetail>().eq("return_order_id", id).orderByAsc("id"));
+            if (details.isEmpty()) {
+                throw new RuntimeException("退库单没有明细，无法取消");
+            }
+            for (ReturnOrderDetail detail : details) {
+                rollbackReturn(order, detail);
+            }
+        }
+        order.setStatus(STATUS_CANCELLED);
+        this.updateById(order);
+        return order;
+    }
+
+    /**
+     * 执行单条退库库存回增并写流水（确认退库时调用）
+     * <p>
+     * 按出库明细的库存ID回增库存：原库存行存在则数量累加，
+     * 已因出库清零被删除则按出库明细信息重建库存行，并生成退库流水（正变动）；
+     * 同时将实际回增的库存批次ID回填到明细，供取消时精确回滚
+     * </p>
+     *
+     * @param order  退库单
+     * @param detail 退库明细（含出库明细ID与回增数量）
+     */
+    private void applyReturn(ReturnOrder order, ReturnOrderDetail detail) {
         StockOutDetail outDetail = stockOutDetailMapper.selectById(detail.getOutDetailId());
         if (outDetail == null) {
             throw new RuntimeException("出库明细不存在: " + detail.getMaterialName());
@@ -639,18 +748,53 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
             stock.setBatchNumber(outDetail.getBatchNumber());
             stock.setQuantity(detail.getReturnQuantity());
             stock.setUnitPrice(outDetail.getUnitPrice());
-            stock.setRemark("退库回增: " + outOrderNo);
+            stock.setRemark("退库回增: " + order.getOutOrderNo());
             stockMapper.insert(stock);
             before = BigDecimal.ZERO;
         }
 
         // 写入退库流水（正变动）
-        stockService.insertTransaction(stock, "退库", "return", orderId, returnNo,
-                "退库单: " + orderId + "，出库单: " + outOrderNo, before, detail.getReturnQuantity());
+        stockService.insertTransaction(stock, "退库", "return", order.getId(), order.getReturnNo(),
+                "退库单: " + order.getId() + "，出库单: " + order.getOutOrderNo(), before, detail.getReturnQuantity());
 
-        // 落库明细
-        detail.setReturnOrderId(orderId);
-        returnOrderDetailMapper.insert(detail);
+        // 回填实际回增的库存批次，取消时据此精确回滚
+        detail.setStockId(stock.getStockId());
+        returnOrderDetailMapper.updateById(detail);
+    }
+
+    /**
+     * 执行单条退库库存回滚并写调整流水（取消已完成退库时调用）
+     * <p>
+     * 优先按明细记录的 stock_id 定位库存批次，缺失时回退出库明细的库存ID；
+     * 库存不足抛异常整体回滚，扣减后数量归零时保留库存记录（仅置零，不删除）
+     * </p>
+     *
+     * @param order  退库单
+     * @param detail 退库明细
+     */
+    private void rollbackReturn(ReturnOrder order, ReturnOrderDetail detail) {
+        Stock stock = detail.getStockId() != null ? stockMapper.selectById(detail.getStockId()) : null;
+        if (stock == null) {
+            StockOutDetail outDetail = stockOutDetailMapper.selectById(detail.getOutDetailId());
+            if (outDetail != null && outDetail.getStockId() != null) {
+                stock = stockMapper.selectById(outDetail.getStockId());
+            }
+        }
+        if (stock == null) {
+            throw new RuntimeException("库存批次不存在，无法回滚退库: " + detail.getMaterialName());
+        }
+        BigDecimal before = stock.getQuantity();
+        if (before.compareTo(detail.getReturnQuantity()) < 0) {
+            throw new RuntimeException("库存不足，无法取消退库: " + detail.getMaterialName()
+                    + "（当前 " + before.toPlainString()
+                    + "，需回滚 " + detail.getReturnQuantity().toPlainString() + "）");
+        }
+        stock.setQuantity(before.subtract(detail.getReturnQuantity()));
+        stockMapper.updateById(stock);
+        // 写入调整流水（数量为负）
+        stockService.insertTransaction(stock, "调整", "return", order.getId(), order.getReturnNo(),
+                "退库单取消回滚: " + (order.getReturnNo() != null ? order.getReturnNo() : ""),
+                before, detail.getReturnQuantity().negate());
     }
 
     /**
@@ -698,6 +842,8 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
         dto.setTotalQuantity(order.getTotalQuantity());
         dto.setTotalAmount(order.getTotalAmount());
         dto.setRemark(order.getRemark());
+        dto.setStatus(order.getStatus());
+        dto.setReturnRoom(order.getReturnRoom());
         dto.setOperatorName(order.getOperatorName());
         dto.setCreatedAt(order.getCreatedTime());
         dto.setOuterPackageCheck(order.getOuterPackageCheck());
@@ -858,14 +1004,43 @@ public class ReturnOrderServiceImpl extends ServiceImpl<ReturnOrderMapper, Retur
     /**
      * 汇总各出库明细的已退数量
      * <p>
-     * 按出库明细ID汇总所有退库单的退库数量（仅统计未删除的退库明细）
+     * 按出库明细ID汇总未取消退库单的退库数量（草稿占用可退额度，已完成已入账，
+     * 已取消释放额度；仅统计未删除的退库明细）
      * </p>
      *
      * @return 出库明细ID → 已退数量
      */
     private Map<Long, BigDecimal> sumReturnedByOutDetailId() {
-        List<ReturnOrderDetail> all = returnOrderDetailMapper.selectList(null);
+        return sumReturnedByOutDetailId(null);
+    }
+
+    /**
+     * 汇总各出库明细的已退数量（可选排除指定退库单）
+     * <p>
+     * 用于确认退库时复核可退数量：排除本单自身已占用的额度，避免重复计算；
+     * 已取消的退库单不计入已退数量（取消后释放可退额度）
+     * </p>
+     *
+     * @param excludeOrderId 需排除的退库单ID（可为null）
+     * @return 出库明细ID → 已退数量
+     */
+    private Map<Long, BigDecimal> sumReturnedByOutDetailId(Long excludeOrderId) {
+        QueryWrapper<ReturnOrder> orderWrapper = new QueryWrapper<>();
+        orderWrapper.select("id");
+        // 排除已取消的单据，兼容历史未回填状态（null 视为有效）
+        orderWrapper.and(w -> w.ne("status", STATUS_CANCELLED).or().isNull("status"));
+        if (excludeOrderId != null) {
+            orderWrapper.ne("id", excludeOrderId);
+        }
+        List<Long> activeOrderIds = this.list(orderWrapper).stream()
+                .map(ReturnOrder::getId)
+                .toList();
         Map<Long, BigDecimal> map = new HashMap<>();
+        if (activeOrderIds.isEmpty()) {
+            return map;
+        }
+        List<ReturnOrderDetail> all = returnOrderDetailMapper.selectList(
+                new QueryWrapper<ReturnOrderDetail>().in("return_order_id", activeOrderIds));
         for (ReturnOrderDetail detail : all) {
             map.merge(detail.getOutDetailId(), detail.getReturnQuantity(), BigDecimal::add);
         }

@@ -30,14 +30,15 @@ public interface ReturnOrderService extends IService<ReturnOrder> {
      * @param reviewerName     审核人姓名（可选，模糊匹配）
      * @param returnTimeStart  退库时间起始（可选，格式：yyyy-MM-dd HH:mm:ss）
      * @param returnTimeEnd    退库时间结束（可选，格式：yyyy-MM-dd HH:mm:ss）
+     * @param status           退库单状态（可选：草稿/已完成/已取消）
      * @param pageIndex        页码（从0开始）
      * @param pageSize         每页数量
-     * @return 分页结果（主表信息列表，含退库人/验收人/审核人/退库时间）
+     * @return 分页结果（主表信息列表，含退库人/验收人/审核人/退库时间/状态）
      */
     Page<ReturnOrder> queryReturnOrders(String keyword, String startTime, String endTime,
                                         String returnPersonName, String acceptorName, String reviewerName,
                                         String returnTimeStart, String returnTimeEnd,
-                                        int pageIndex, int pageSize);
+                                        String status, int pageIndex, int pageSize);
 
     /**
      * 获取可退库的出库单列表
@@ -79,14 +80,37 @@ public interface ReturnOrderService extends IService<ReturnOrder> {
     /**
      * 新增退库单
      * <p>
-     * 校验退库数量不超过可退数量后回增库存（无同批次库存则新增库存记录），
-     * 生成退库流水，并保存退库单主表与明细
+     * 校验退库数量不超过可退数量后保存为草稿状态（草稿不回增库存），
+     * 仅保存退库单主表与明细
      * </p>
      *
      * @param dto 退库请求（出库单号+明细）
-     * @return 创建后的退库单（含单号与汇总数据）
+     * @return 创建后的退库单（含单号与汇总数据，状态为草稿）
      */
     ReturnOrder createReturnOrder(ReturnOrderCreateDto dto);
+
+    /**
+     * 确认退库：草稿 → 已完成
+     * <p>
+     * 复核可退数量后按明细回增库存（原库存行不存在时按出库明细重建），
+     * 生成退库流水，并将状态更新为已完成
+     * </p>
+     *
+     * @param id 退库单ID
+     * @return 确认后的退库单（状态为已完成）
+     */
+    ReturnOrder confirmReturnOrder(Long id);
+
+    /**
+     * 取消退库：草稿/已完成 → 已取消
+     * <p>
+     * 草稿取消仅释放可退额度；已完成取消还需扣减已回增的库存并写入调整流水
+     * </p>
+     *
+     * @param id 退库单ID
+     * @return 取消后的退库单（状态为已取消）
+     */
+    ReturnOrder cancelReturnOrder(Long id);
 
     /**
      * 查询退库单详情（含明细）

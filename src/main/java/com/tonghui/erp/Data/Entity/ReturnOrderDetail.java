@@ -43,6 +43,12 @@ public class ReturnOrderDetail {
     private Long outDetailId;
 
     /**
+     * 确认退库时回增的库存批次ID（stock.stock_id，取消回滚定位用）
+     */
+    @TableField(value = "stock_id")
+    private Long stockId;
+
+    /**
      * 库存标识（格式：物料编码_仓库名_批号）
      */
     @TableField(value = "inventory_key")
