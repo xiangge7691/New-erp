@@ -76,6 +76,16 @@ public class ReturnOrderDetailDto {
     private String remark;
 
     /**
+     * 退库单状态：草稿/已完成/已取消
+     */
+    private String status;
+
+    /**
+     * 退料间
+     */
+    private String returnRoom;
+
+    /**
      * 操作人姓名
      */
     private String operatorName;

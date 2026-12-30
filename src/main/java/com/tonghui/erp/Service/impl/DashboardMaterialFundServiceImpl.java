@@ -609,7 +609,10 @@ public class DashboardMaterialFundServiceImpl implements DashboardMaterialFundSe
         Set<Long> validOrderIds = new HashSet<>();
         if (!returnOrderIds.isEmpty()) {
             for (ReturnOrder order : returnOrderMapper.selectBatchIds(returnOrderIds)) {
-                validOrderIds.add(order.getId());
+                // 仅已完成退库单计入退库金额（草稿未归库存、已取消已回滚）
+                if (order.getStatus() == null || "已完成".equals(order.getStatus())) {
+                    validOrderIds.add(order.getId());
+                }
             }
         }
         for (ReturnOrderDetail returnDetail : returnDetails) {

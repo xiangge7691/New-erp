@@ -141,7 +141,7 @@ public class ReturnOrderServiceTest {
     public void testQueryReturnOrders() {
         try {
             Page<ReturnOrder> page = returnOrderService.queryReturnOrders(
-                    null, null, null, null, null, null, null, null, 0, 10);
+                    null, null, null, null, null, null, null, null, null, 0, 10);
             System.out.println("退库单总数: " + page.getTotal());
         } catch (Exception e) {
             System.err.println("测试失败: " + e.getMessage());
@@ -201,10 +201,11 @@ public class ReturnOrderServiceTest {
     }
 
     /**
-     * 测试新增退库单成功流程（原库存行存在，数量累加）
+     * 测试新增退库单（草稿）与确认退库（已完成）的库存入账流程（原库存行存在，数量累加）
      * <p>
-     * 造库存5.0、出库明细3.0，退库1.0：库存应变为6.0、
-     * 生成退库流水+1.0、可退数量变为2.0
+     * 造库存5.0、出库明细3.0，退库1.0：
+     * 草稿时库存不变5.0、无流水，可退数量展示为2.0（草稿占用额度）；
+     * 确认后库存变为6.0、生成退库流水+1.0、状态变为已完成
      * </p>
      */
     @Test
@@ -220,6 +221,7 @@ public class ReturnOrderServiceTest {
             ReturnOrderCreateDto dto = new ReturnOrderCreateDto();
             dto.setOutOrderNo(testOutCode);
             dto.setRemark("接口测试退库");
+            dto.setReturnRoom("一车间退料间");
             ReturnItemRequest item = new ReturnItemRequest();
             item.setInventoryKey(TEST_ITEM_CODE + "_" + lastTestInCode);
             item.setReturnQuantity(new BigDecimal("1.0"));
@@ -229,33 +231,40 @@ public class ReturnOrderServiceTest {
             orderId = order.getId();
             System.out.println("退库单号: " + order.getReturnNo());
 
-            // 断言单号前缀
-            if (!order.getReturnNo().startsWith("TK-")) {
-                System.err.println("测试失败: 退库单号前缀错误: " + order.getReturnNo());
-            }
-            // 断言库存累加为6.0
+            // 草稿状态：不归库存
+            org.junit.jupiter.api.Assertions.assertEquals("草稿", order.getStatus(), "新增退库单状态应为草稿");
+            // 退料间字段随单落库并在详情返回
+            org.junit.jupiter.api.Assertions.assertEquals("一车间退料间", order.getReturnRoom(), "退料间应随单保存");
+            org.junit.jupiter.api.Assertions.assertEquals("一车间退料间",
+                    returnOrderService.getReturnOrderDetail(orderId).getReturnRoom(), "详情应返回退料间");
+            Stock draftStock = stockMapper.selectById(stockId);
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    draftStock.getQuantity().compareTo(new BigDecimal("5.0")), "草稿退库不应改变库存");
+            List<StockTransaction> draftTxs = stockTransactionMapper.selectList(new QueryWrapper<StockTransaction>()
+                    .eq("related_type", "return").eq("related_id", orderId));
+            org.junit.jupiter.api.Assertions.assertTrue(draftTxs.isEmpty(), "草稿退库不应生成库存流水");
+            // 草稿占用可退额度：可退数量应为2.0
+            OutOrderMaterialDto draftMaterials = returnOrderService.getOutOrderMaterials(testOutCode).get(0);
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    draftMaterials.getAvailableQuantity().compareTo(new BigDecimal("2.0")),
+                    "草稿退库后可用数量应为2.0");
+
+            // 确认退库：状态已完成，库存入账
+            ReturnOrder confirmed = returnOrderService.confirmReturnOrder(orderId);
+            org.junit.jupiter.api.Assertions.assertEquals("已完成", confirmed.getStatus(), "确认后状态应为已完成");
             Stock updated = stockMapper.selectById(stockId);
-            if (updated.getQuantity().compareTo(new BigDecimal("6.0")) != 0) {
-                System.err.println("测试失败: 退库后库存应为6.0, 实际: " + updated.getQuantity());
-            }
-            // 断言生成1条退库流水（+1.0）
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    updated.getQuantity().compareTo(new BigDecimal("6.0")), "退库后库存应为6.0");
             List<StockTransaction> txs = stockTransactionMapper.selectList(new QueryWrapper<StockTransaction>()
                     .eq("related_type", "return").eq("related_id", orderId));
-            if (txs.size() != 1) {
-                System.err.println("测试失败: 退库流水应为1条, 实际: " + txs.size());
-            } else {
-                System.out.println("退库流水: " + txs.get(0).getTransactionType() + " 数量变化: " + txs.get(0).getQuantityChange());
-                if (txs.get(0).getQuantityChange().compareTo(new BigDecimal("1.0")) != 0) {
-                    System.err.println("测试失败: 退库流水数量变化应为+1.0");
-                }
-            }
-            // 断言可退数量变为2.0
+            org.junit.jupiter.api.Assertions.assertEquals(txs.size(), 1, "应生成1条退库流水");
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    txs.get(0).getQuantityChange().compareTo(new BigDecimal("1.0")), "退库流水数量变化应为+1.0");
+            // 确认后可退数量仍为2.0
             OutOrderMaterialDto m = returnOrderService.getOutOrderMaterials(testOutCode).get(0);
-            if (m.getAvailableQuantity().compareTo(new BigDecimal("2.0")) != 0) {
-                System.err.println("测试失败: 可退数量应为2.0, 实际: " + m.getAvailableQuantity());
-            } else {
-                System.out.println("退库后可退数量: " + m.getAvailableQuantity());
-            }
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    m.getAvailableQuantity().compareTo(new BigDecimal("2.0")), "确认后可用数量应为2.0");
+            System.out.println("退库后可退数量: " + m.getAvailableQuantity());
         } catch (Exception e) {
             System.err.println("测试失败: " + e.getMessage());
             e.printStackTrace();
@@ -265,9 +274,9 @@ public class ReturnOrderServiceTest {
     }
 
     /**
-     * 测试新增退库单时原库存行已删除（库存重建）
+     * 测试确认退库时原库存行已删除（库存重建）
      * <p>
-     * 出库后库存行被删（模拟出库清零删除），退库1.0应重建库存行1.0
+     * 出库后库存行被删（模拟出库清零删除），草稿不重建，确认退库1.0应重建库存行1.0
      * </p>
      */
     @Test
@@ -293,19 +302,25 @@ public class ReturnOrderServiceTest {
             orderId = order.getId();
             System.out.println("退库单号: " + order.getReturnNo());
 
-            // 断言库存重建为1.0
+            // 草稿不重建库存
+            Stock draftStock = stockMapper.selectOne(new QueryWrapper<Stock>()
+                    .eq("prod_unit_id", warehouseUnitId)
+                    .eq("item_code", TEST_ITEM_CODE)
+                    .eq("batch_number", TEST_BATCH)
+                    .eq("is_deleted", 0));
+            org.junit.jupiter.api.Assertions.assertNull(draftStock, "草稿退库不应重建库存行");
+
+            // 确认后退库重建库存1.0
+            returnOrderService.confirmReturnOrder(orderId);
             Stock rebuilt = stockMapper.selectOne(new QueryWrapper<Stock>()
                     .eq("prod_unit_id", warehouseUnitId)
                     .eq("item_code", TEST_ITEM_CODE)
                     .eq("batch_number", TEST_BATCH)
                     .eq("is_deleted", 0));
-            if (rebuilt == null) {
-                System.err.println("测试失败: 退库后未重建库存行");
-            } else if (rebuilt.getQuantity().compareTo(new BigDecimal("1.0")) != 0) {
-                System.err.println("测试失败: 重建库存应为1.0, 实际: " + rebuilt.getQuantity());
-            } else {
-                System.out.println("重建库存数量: " + rebuilt.getQuantity());
-            }
+            org.junit.jupiter.api.Assertions.assertNotNull(rebuilt, "确认退库后应重建库存行");
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    rebuilt.getQuantity().compareTo(new BigDecimal("1.0")), "重建库存应为1.0");
+            System.out.println("重建库存数量: " + rebuilt.getQuantity());
         } catch (Exception e) {
             System.err.println("测试失败: " + e.getMessage());
             e.printStackTrace();
@@ -384,7 +399,7 @@ public class ReturnOrderServiceTest {
 
             // 列表查询，断言生产计划名称被解析回填
             Page<ReturnOrder> page = returnOrderService.queryReturnOrders(
-                    testOutCode, null, null, null, null, null, null, null, 0, 10);
+                    testOutCode, null, null, null, null, null, null, null, null, 0, 10);
             ReturnOrder hit = page.getRecords().stream()
                     .filter(r -> testOutCode.equals(r.getOutOrderNo()))
                     .findFirst().orElse(null);
@@ -439,7 +454,7 @@ public class ReturnOrderServiceTest {
 
             // 1) 姓名模糊搜索应命中
             Page<ReturnOrder> byPerson = returnOrderService.queryReturnOrders(
-                    null, null, null, "退库人", "验收人", "审核人", null, null, 0, 10);
+                    null, null, null, "退库人", "验收人", "审核人", null, null, null, 0, 10);
             boolean personHit = byPerson.getRecords().stream()
                     .anyMatch(r -> createdOrderId.equals(r.getId()));
             org.junit.jupiter.api.Assertions.assertTrue(personHit,
@@ -448,7 +463,7 @@ public class ReturnOrderServiceTest {
             // 2) 退库时间范围内应命中
             Page<ReturnOrder> byTime = returnOrderService.queryReturnOrders(
                     null, null, null, null, null, null,
-                    "2026-10-15 00:00:00", "2026-10-15 23:59:59", 0, 10);
+                    "2026-10-15 00:00:00", "2026-10-15 23:59:59", null, 0, 10);
             boolean timeHit = byTime.getRecords().stream()
                     .anyMatch(r -> createdOrderId.equals(r.getId()));
             org.junit.jupiter.api.Assertions.assertTrue(timeHit,
@@ -457,7 +472,7 @@ public class ReturnOrderServiceTest {
             // 3) 退库时间范围外不应命中
             Page<ReturnOrder> outOfRange = returnOrderService.queryReturnOrders(
                     null, null, null, null, null, null,
-                    "2026-10-16 00:00:00", "2026-10-16 23:59:59", 0, 10);
+                    "2026-10-16 00:00:00", "2026-10-16 23:59:59", null, 0, 10);
             boolean outHit = outOfRange.getRecords().stream()
                     .anyMatch(r -> createdOrderId.equals(r.getId()));
             org.junit.jupiter.api.Assertions.assertFalse(outHit,
@@ -582,6 +597,8 @@ public class ReturnOrderServiceTest {
             ReturnOrder order = returnOrderService.createReturnOrder(dto);
             orderId = order.getId();
             System.out.println("退库单号: " + order.getReturnNo());
+            // 确认退库后才会生成退库流水
+            returnOrderService.confirmReturnOrder(orderId);
 
             // 查询库存流水，断言退库流水携带退库单号
             List<StockTransactionDto> txs = stockService.getTransactionsByStockId(stockId);
@@ -604,12 +621,142 @@ public class ReturnOrderServiceTest {
         }
     }
 
+    /**
+     * 测试取消草稿退库单：不涉及库存，释放可退额度
+     */
+    @Test
+    public void testCancelDraftReturnOrder() {
+        Long stockId = null;
+        Long outId = null;
+        Long orderId = null;
+        try {
+            Stock stock = createStock(new BigDecimal("5.0"));
+            stockId = stock.getStockId();
+            outId = createStockOut(stock.getStockId(), new BigDecimal("3.0"));
+            Long createdId = createDraftReturnOrder(new BigDecimal("1.0"));
+            orderId = createdId;
+
+            ReturnOrder cancelled = returnOrderService.cancelReturnOrder(orderId);
+            org.junit.jupiter.api.Assertions.assertEquals("已取消", cancelled.getStatus(), "状态应为已取消");
+            Stock unchanged = stockMapper.selectById(stockId);
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    unchanged.getQuantity().compareTo(new BigDecimal("5.0")), "取消草稿不应改变库存");
+            // 取消后释放额度：可退数量恢复为3.0
+            OutOrderMaterialDto m = returnOrderService.getOutOrderMaterials(testOutCode).get(0);
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    m.getAvailableQuantity().compareTo(new BigDecimal("3.0")), "取消草稿后可用数量应为3.0");
+            // 已取消的单据不能再次确认
+            org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> returnOrderService.confirmReturnOrder(createdId), "已取消的退库单不能确认");
+        } catch (Exception e) {
+            System.err.println("测试失败: " + e.getMessage());
+            e.printStackTrace();
+        } finally {
+            cleanup(stockId, outId, orderId);
+        }
+    }
+
+    /**
+     * 测试取消已完成退库单：回滚库存并写调整流水，释放可退额度
+     */
+    @Test
+    public void testCancelCompletedReturnOrder() {
+        Long stockId = null;
+        Long outId = null;
+        Long orderId = null;
+        try {
+            Stock stock = createStock(new BigDecimal("5.0"));
+            stockId = stock.getStockId();
+            outId = createStockOut(stock.getStockId(), new BigDecimal("3.0"));
+            Long createdId = createDraftReturnOrder(new BigDecimal("1.0"));
+            orderId = createdId;
+            returnOrderService.confirmReturnOrder(orderId);
+
+            // 确认后库存6.0，再取消应回滚为5.0
+            ReturnOrder cancelled = returnOrderService.cancelReturnOrder(orderId);
+            org.junit.jupiter.api.Assertions.assertEquals("已取消", cancelled.getStatus(), "状态应为已取消");
+            Stock rolledBack = stockMapper.selectById(stockId);
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    rolledBack.getQuantity().compareTo(new BigDecimal("5.0")), "取消已完成退库后库存应回滚为5.0");
+
+            // 流水：退库 +1.0 与 调整 -1.0 各一条
+            List<StockTransaction> txs = stockTransactionMapper.selectList(new QueryWrapper<StockTransaction>()
+                    .eq("related_type", "return").eq("related_id", createdId).orderByAsc("transaction_id"));
+            org.junit.jupiter.api.Assertions.assertEquals(2, txs.size(), "应有退库与回滚两条流水");
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    txs.get(0).getQuantityChange().compareTo(new BigDecimal("1.0")), "退库流水应为+1.0");
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    txs.get(1).getQuantityChange().compareTo(new BigDecimal("-1.0")), "回滚流水应为-1.0");
+
+            // 取消后释放额度：可退数量恢复为3.0
+            OutOrderMaterialDto m = returnOrderService.getOutOrderMaterials(testOutCode).get(0);
+            org.junit.jupiter.api.Assertions.assertEquals(0,
+                    m.getAvailableQuantity().compareTo(new BigDecimal("3.0")), "取消后可用数量应为3.0");
+            // 已取消的单据不能再次确认，也不能重复取消
+            org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> returnOrderService.confirmReturnOrder(createdId), "已取消的退库单不能确认");
+            org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> returnOrderService.cancelReturnOrder(createdId), "已取消的退库单不能重复取消");
+        } catch (Exception e) {
+            System.err.println("测试失败: " + e.getMessage());
+            e.printStackTrace();
+        } finally {
+            cleanup(stockId, outId, orderId);
+        }
+    }
+
+    /**
+     * 测试状态流转校验：已完成不能重复确认，草稿与已完成均可取消
+     */
+    @Test
+    public void testReturnOrderStatusTransition() {
+        Long stockId = null;
+        Long outId = null;
+        Long orderId = null;
+        try {
+            Stock stock = createStock(new BigDecimal("5.0"));
+            stockId = stock.getStockId();
+            outId = createStockOut(stock.getStockId(), new BigDecimal("3.0"));
+            Long createdId = createDraftReturnOrder(new BigDecimal("1.0"));
+            orderId = createdId;
+
+            returnOrderService.confirmReturnOrder(orderId);
+            org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> returnOrderService.confirmReturnOrder(createdId), "已完成的退库单不能重复确认");
+
+            // 已完成的退库单可取消并回滚库存
+            ReturnOrder cancelled = returnOrderService.cancelReturnOrder(orderId);
+            org.junit.jupiter.api.Assertions.assertEquals("已取消", cancelled.getStatus());
+        } catch (Exception e) {
+            System.err.println("测试失败: " + e.getMessage());
+            e.printStackTrace();
+        } finally {
+            cleanup(stockId, outId, orderId);
+        }
+    }
+
     // endregion
 
     // region 私有工具方法
     // ===================================
     // 私有工具方法
     // ===================================
+
+    /**
+     * 创建草稿退库单（测试辅助）
+     *
+     * @param returnQuantity 退库数量
+     * @return 退库单ID
+     */
+    private Long createDraftReturnOrder(BigDecimal returnQuantity) {
+        ReturnOrderCreateDto dto = new ReturnOrderCreateDto();
+        dto.setOutOrderNo(testOutCode);
+        ReturnItemRequest item = new ReturnItemRequest();
+        item.setInventoryKey(TEST_ITEM_CODE + "_" + lastTestInCode);
+        item.setReturnQuantity(returnQuantity);
+        dto.setItems(List.of(item));
+        return returnOrderService.createReturnOrder(dto).getId();
+    }
 
     /**
      * 创建测试库存记录（含关联入库单）

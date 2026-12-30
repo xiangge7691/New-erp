@@ -759,7 +759,10 @@ public class DashboardCostServiceImpl implements DashboardCostService {
                 Set<Long> validOrderIds = new HashSet<>();
                 if (!returnOrderIds.isEmpty()) {
                     for (ReturnOrder order : returnOrderMapper.selectBatchIds(returnOrderIds)) {
-                        validOrderIds.add(order.getId());
+                        // 仅已完成退库单冲减成本（草稿未归库存、已取消已回滚，均不冲减）
+                        if (order.getStatus() == null || "已完成".equals(order.getStatus())) {
+                            validOrderIds.add(order.getId());
+                        }
                     }
                 }
                 for (ReturnOrderDetail returnDetail : returnDetails) {

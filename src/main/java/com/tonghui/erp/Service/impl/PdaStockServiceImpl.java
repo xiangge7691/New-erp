@@ -41,6 +41,7 @@ import com.tonghui.erp.Data.mapper.StockScanRecordMapper;
 import com.tonghui.erp.Data.mapper.UserMapper;
 import com.tonghui.erp.Service.AcceptanceOrderService;
 import com.tonghui.erp.Service.PdaStockService;
+import com.tonghui.erp.Service.ReturnOrderService;
 import com.tonghui.erp.Service.StockInService;
 import com.tonghui.erp.Service.StockLabelService;
 import com.tonghui.erp.Service.StockOutService;
@@ -93,6 +94,7 @@ public class PdaStockServiceImpl implements PdaStockService {
     private final StockOutService stockOutService;
     private final StockLabelService stockLabelService;
     private final AcceptanceOrderService acceptanceOrderService;
+    private final ReturnOrderService returnOrderService;
 
     public PdaStockServiceImpl(StockInMapper stockInMapper,
                                StockInDetailMapper stockInDetailMapper,
@@ -110,7 +112,8 @@ public class PdaStockServiceImpl implements PdaStockService {
                                StockInService stockInService,
                                StockOutService stockOutService,
                                StockLabelService stockLabelService,
-                               AcceptanceOrderService acceptanceOrderService) {
+                               AcceptanceOrderService acceptanceOrderService,
+                               ReturnOrderService returnOrderService) {
         this.stockInMapper = stockInMapper;
         this.stockInDetailMapper = stockInDetailMapper;
         this.stockOutMapper = stockOutMapper;
@@ -128,6 +131,7 @@ public class PdaStockServiceImpl implements PdaStockService {
         this.stockOutService = stockOutService;
         this.stockLabelService = stockLabelService;
         this.acceptanceOrderService = acceptanceOrderService;
+        this.returnOrderService = returnOrderService;
     }
 
     // region 任务查询
@@ -184,6 +188,8 @@ public class PdaStockServiceImpl implements PdaStockService {
     private List<PdaStockTaskDto> listReturnTasks(String keyword) {
         LambdaQueryWrapper<ReturnOrder> wrapper = new LambdaQueryWrapper<ReturnOrder>()
                 .eq(ReturnOrder::getIsDeleted, 0)
+                // 仅草稿退库单待扫码确认，确认后状态变为已完成并回增库存
+                .eq(ReturnOrder::getStatus, ReturnOrderServiceImpl.STATUS_DRAFT)
                 .eq(ReturnOrder::getScanStatus, PENDING_SCAN);
         if (StringUtils.hasText(keyword)) {
             wrapper.like(ReturnOrder::getReturnNo, keyword);
@@ -573,6 +579,9 @@ public class PdaStockServiceImpl implements PdaStockService {
         if ("已确认".equals(order.getScanStatus())) {
             throw new IllegalArgumentException("退库单已确认");
         }
+        if (ReturnOrderServiceImpl.STATUS_CANCELLED.equals(order.getStatus())) {
+            throw new IllegalArgumentException("退库单已取消，不能扫码");
+        }
         List<ReturnOrderDetail> details = returnDetails(returnId);
         ReturnOrderDetail target = null;
         for (ReturnOrderDetail detail : details) {
@@ -744,6 +753,9 @@ public class PdaStockServiceImpl implements PdaStockService {
             if ("已确认".equals(order.getScanStatus())) {
                 return getTask(RETURN, id);
             }
+            if (ReturnOrderServiceImpl.STATUS_CANCELLED.equals(order.getStatus())) {
+                throw new IllegalArgumentException("退库单已取消，不能确认");
+            }
             List<ReturnOrderDetail> details = returnDetails(id);
             List<ReturnOrderDetail> unscanned = details.stream()
                     .filter(d -> !"已扫".equals(d.getScanStatus()))
@@ -752,12 +764,17 @@ public class PdaStockServiceImpl implements PdaStockService {
                 throw new IllegalArgumentException("还有 " + unscanned.size()
                         + " 条明细未扫码，不能确认退库");
             }
-            // 退库单创建时已回增库存，这里只做扫码完整性校验与签名留痕
-            order.setScanStatus("已确认");
-            order.setConfirmBy(EntityUtils.getCurrentUserId());
-            order.setConfirmTime(LocalDateTime.now());
-            order.setConfirmDeviceNo(request == null ? null : request.getDeviceNo());
-            returnOrderMapper.updateById(order);
+            // 草稿退库单在 PDA 确认时落库：状态改为已完成并回增库存（已完成仅补扫码签名留痕）
+            if (ReturnOrderServiceImpl.STATUS_DRAFT.equals(order.getStatus())) {
+                returnOrderService.confirmReturnOrder(id);
+            }
+            // 重新加载确认后的单据，避免把旧状态写回覆盖已完成
+            ReturnOrder fresh = returnOrderMapper.selectById(id);
+            fresh.setScanStatus("已确认");
+            fresh.setConfirmBy(EntityUtils.getCurrentUserId());
+            fresh.setConfirmTime(LocalDateTime.now());
+            fresh.setConfirmDeviceNo(request == null ? null : request.getDeviceNo());
+            returnOrderMapper.updateById(fresh);
             return getTask(RETURN, id);
         }
         throw new IllegalArgumentException("不支持的单据类型: " + type);
